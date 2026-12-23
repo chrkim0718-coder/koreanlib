@@ -35,6 +35,7 @@ interface ReaderScreenProps {
   onToggleBgm: () => void;
   bgmTitle?: string;
   onNextBgm?: () => void;
+  ambientControl?: React.ReactNode;
 }
 
 type ModalMode = null | 'shelf' | 'chapters' | 'records';
@@ -53,6 +54,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   onToggleBgm,
   bgmTitle,
   onNextBgm,
+  ambientControl,
 }) => {
   const book = useMemo(() => getBookById(store.currentBookId), [store.currentBookId]);
   const totalPages = book.pages.length;
@@ -197,6 +199,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
               {store.fontSize === 'sm' ? '가-' : store.fontSize === 'md' ? '가' : '가+'}
             </span>
           </button>
+          {ambientControl}
           <button
             className={`icon-btn ${store.bgmEnabled ? 'active' : ''}`}
             onClick={onToggleBgm}

@@ -19,12 +19,14 @@ interface LobbyScreenProps {
   store: LibraryStorage;
   onNavigate: (screen: ScreenId) => void;
   onToggleBgm: () => void;
+  ambientControl?: React.ReactNode;
 }
 
 export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   store,
   onNavigate,
   onToggleBgm,
+  ambientControl,
 }) => {
   const [showControls, setShowControls] = useState(false);
 
@@ -73,6 +75,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <Palette size={14} />
             캐릭터 스튜디오
           </button>
+          {ambientControl}
           <button
             className={`icon-btn ${store.bgmEnabled ? 'active' : ''}`}
             onClick={onToggleBgm}

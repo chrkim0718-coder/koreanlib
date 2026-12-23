@@ -25,6 +25,7 @@ interface HanokHallScreenProps {
   onToggleBgm: () => void;
   bgmTitle?: string;
   onNextBgm?: () => void;
+  ambientControl?: React.ReactNode;
 }
 
 const WALK_BOUNDS = { minX: 16, maxX: 86, minY: 43, maxY: 82 };
@@ -37,6 +38,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
   onToggleBgm,
   bgmTitle,
   onNextBgm,
+  ambientControl,
 }) => {
   const [roomKey, setRoomKey] = useState<RoomKey>('main-hall');
   const room = HANOK_ROOMS[roomKey];
@@ -328,6 +330,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
             <Palette size={14} />
             꾸미기
           </button>
+          {ambientControl}
           <button
             className={`icon-btn ${store.bgmEnabled ? 'active' : ''}`}
             onClick={onToggleBgm}

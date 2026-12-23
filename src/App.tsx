@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
+import { AmbientMixerButton } from './components/AmbientMixerButton';
 import { HanokHallScreen } from './components/HanokHallScreen';
 import { LobbyScreen } from './components/LobbyScreen';
 import { ReaderScreen } from './components/ReaderScreen';
 import { StudioScreen } from './components/StudioScreen';
+import { useAmbientMixer } from './hooks/useAmbientMixer';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { useLibraryStore } from './hooks/useLibraryStore';
 import { ScreenId } from './types';
@@ -25,6 +27,17 @@ export const App: React.FC = () => {
   } = useLibraryStore();
 
   const { currentTrack, nextTrack } = useAudioPlayer(screen, store.bgmEnabled);
+  const ambient = useAmbientMixer();
+
+  const ambientControl = (
+    <AmbientMixerButton
+      levels={ambient.levels}
+      activeCount={ambient.activeCount}
+      onSetLevel={ambient.setChannelLevel}
+      onToggleChannel={ambient.toggleChannel}
+      onStopAll={ambient.stopAll}
+    />
+  );
 
   const handleOpenBookFromHall = (bookId: string) => {
     setCurrentBook(bookId);
@@ -37,6 +50,7 @@ export const App: React.FC = () => {
         store={store}
         onNavigate={setScreen}
         onToggleBgm={toggleBgm}
+        ambientControl={ambientControl}
       />
     );
   }
@@ -51,6 +65,7 @@ export const App: React.FC = () => {
         onToggleBgm={toggleBgm}
         bgmTitle={currentTrack.title}
         onNextBgm={nextTrack}
+        ambientControl={ambientControl}
       />
     );
   }
@@ -80,6 +95,7 @@ export const App: React.FC = () => {
       onToggleBgm={toggleBgm}
       bgmTitle={currentTrack.title}
       onNextBgm={nextTrack}
+      ambientControl={ambientControl}
     />
   );
 };

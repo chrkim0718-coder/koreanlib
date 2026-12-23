@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.DS_Store
+tools/raw/
+tools/yue_out/
+*.log
+*.tsbuildinfo
+book-reading-interface-ui-3.jpg
+cozy-hanok-style-virtual-library-1.jpg
+hanok-style-virtual-library-interior-2.jpg
+

@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/components/hanokhallscreen.tsx","./src/components/lobbyscreen.tsx","./src/components/readerscreen.tsx","./src/components/studioscreen.tsx","./src/data/books.ts","./src/data/companions.ts","./src/hooks/useaudioplayer.ts","./src/hooks/uselibrarystore.ts"],"version":"5.6.3"}

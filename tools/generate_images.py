@@ -76,8 +76,15 @@ def cutout_flood_bg(im, threshold: int = 62):
     bg_g = sum(s[1] for s in samples) // 4
     bg_b = sum(s[2] for s in samples) // 4
 
-    def dist(rgb):
-        return abs(rgb[0] - bg_r) + abs(rgb[1] - bg_g) + abs(rgb[2] - bg_b)
+    def is_bg_pixel(rgb):
+        r, g, b = rgb
+        if abs(r - bg_r) + abs(g - bg_g) + abs(b - bg_b) <= threshold:
+            return True
+        # Also catch soft light-gray studio floor shadows (high brightness, very low saturation)
+        mx, mn = max(r, g, b), min(r, g, b)
+        if mn >= 175 and (mx - mn) <= 22:
+            return True
+        return False
 
     visited = bytearray(w * h)
     q = deque()
@@ -95,7 +102,7 @@ def cutout_flood_bg(im, threshold: int = 62):
             continue
         visited[idx] = 1
         r, g, b, _ = px[x, y]
-        if dist((r, g, b)) <= threshold:
+        if is_bg_pixel((r, g, b)):
             px[x, y] = (r, g, b, 0)
             if x > 0:
                 q.append((x - 1, y))

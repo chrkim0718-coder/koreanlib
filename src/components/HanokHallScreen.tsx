@@ -548,10 +548,54 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
               <span style={{ fontSize: 11, color: '#c5b495' }}>WASD / 클릭</span>
             </div>
             <div className="minimap-grid">
-              <span className="minimap-zone" style={{ left: 6, top: 6 }}>고서실</span>
-              <span className="minimap-zone" style={{ left: '40%', top: 6 }}>열람실</span>
-              <span className="minimap-zone" style={{ right: 6, top: 6 }}>휴게실</span>
-              <span className="minimap-zone" style={{ left: 6, bottom: 6 }}>정원</span>
+              <button
+                type="button"
+                className="minimap-zone"
+                style={{ left: 6, top: 6 }}
+                onClick={() => {
+                  setPlayerPos({ x: 56, y: 46 });
+                  sendMove(56, 46);
+                }}
+                title="고서실 앞으로 이동"
+              >
+                고서실
+              </button>
+              <button
+                type="button"
+                className="minimap-zone"
+                style={{ left: '40%', top: 6 }}
+                onClick={() => {
+                  setPlayerPos({ x: 50, y: 66 });
+                  sendMove(50, 66);
+                }}
+                title="열람실 중앙으로 이동"
+              >
+                열람실
+              </button>
+              <button
+                type="button"
+                className="minimap-zone"
+                style={{ right: 6, top: 6 }}
+                onClick={() => {
+                  setPlayerPos({ x: 78, y: 64 });
+                  sendMove(78, 64);
+                }}
+                title="휴게실로 이동"
+              >
+                휴게실
+              </button>
+              <button
+                type="button"
+                className="minimap-zone"
+                style={{ left: 6, bottom: 6 }}
+                onClick={() => {
+                  setPlayerPos({ x: 24, y: 68 });
+                  sendMove(24, 68);
+                }}
+                title="정원 창가로 이동"
+              >
+                정원
+              </button>
               <div
                 className="minimap-dot"
                 style={{ left: `${playerPos.x}%`, top: `${playerPos.y}%` }}

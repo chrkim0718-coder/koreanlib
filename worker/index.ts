@@ -154,7 +154,14 @@ export class HanokRoom extends DurableObject<Env> {
     const url = new URL(request.url);
 
     if (url.pathname.endsWith('/guestbook') && request.method === 'GET') {
-      return Response.json({ entries: this.getRecentGuestbook() });
+      return Response.json(
+        { entries: this.getRecentGuestbook() },
+        {
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+          },
+        }
+      );
     }
 
     if (request.headers.get('Upgrade') !== 'websocket') {

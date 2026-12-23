@@ -50,8 +50,16 @@ export function useRoomSocket({
       if (closed) return;
       setStatus('connecting');
 
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${proto}//${window.location.host}/api/room/${encodeURIComponent(roomId)}/ws`;
+      const DEFAULT_WORKER_ORIGIN = 'https://hanok-library.justseoul.workers.dev';
+      const configuredOrigin =
+        import.meta.env.VITE_API_ORIGIN ||
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+          ? DEFAULT_WORKER_ORIGIN
+          : window.location.hostname.endsWith('.workers.dev')
+          ? window.location.origin
+          : DEFAULT_WORKER_ORIGIN);
+      const wsBase = configuredOrigin.replace(/^http/, 'ws');
+      const wsUrl = `${wsBase}/api/room/${encodeURIComponent(roomId)}/ws`;
 
       let ws: WebSocket;
       try {

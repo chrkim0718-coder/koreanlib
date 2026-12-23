@@ -24,7 +24,7 @@ export const App: React.FC = () => {
     toggleBgm,
   } = useLibraryStore();
 
-  useAudioPlayer(screen, store.bgmEnabled);
+  const { currentTrack, nextTrack } = useAudioPlayer(screen, store.bgmEnabled);
 
   const handleOpenBookFromHall = (bookId: string) => {
     setCurrentBook(bookId);
@@ -49,6 +49,8 @@ export const App: React.FC = () => {
         onOpenBook={handleOpenBookFromHall}
         onAddGuestbook={addGuestbookEntry}
         onToggleBgm={toggleBgm}
+        bgmTitle={currentTrack.title}
+        onNextBgm={nextTrack}
       />
     );
   }
@@ -76,6 +78,8 @@ export const App: React.FC = () => {
       onSelectCompanion={(companionId) => updateProfile({ companionId })}
       onSetFontSize={setFontSize}
       onToggleBgm={toggleBgm}
+      bgmTitle={currentTrack.title}
+      onNextBgm={nextTrack}
     />
   );
 };

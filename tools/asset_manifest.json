@@ -37,6 +37,18 @@
       "negative_prompt": "people, text, watermark, signature, sharp foreground objects, UI, bright neon"
     },
     {
+      "id": "bg_garden",
+      "out": "tools/raw/bg_garden.png",
+      "webp": "public/assets/images/bg_garden.webp",
+      "width": 1024,
+      "height": 576,
+      "steps": 6,
+      "cfg": 1.0,
+      "seed": 7104,
+      "prompt": "Peaceful traditional Korean Hanok courtyard garden in warm afternoon sunlight, wooden veranda pavilion with stone stepping path, curved tiled stone wall, blooming plum tree and green pine tree, small koi lotus pond, cozy wooden reading bench, stylized 3D Pixar animated movie background, no people, serene warm atmosphere",
+      "negative_prompt": "people, person, character, text, watermark, signature, logo, UI, modern buildings, cars, blurry"
+    },
+    {
       "id": "companion_seoyeon",
       "out": "tools/raw/companion_seoyeon.png",
       "webp": "public/assets/images/companion_seoyeon.webp",

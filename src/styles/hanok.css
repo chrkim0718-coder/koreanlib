@@ -1114,12 +1114,26 @@ textarea {
 
 .minimap-zone {
   position: absolute;
-  font-size: 9px;
+  font-size: 9.5px;
   color: #3d2c1e;
   font-weight: 700;
-  background: rgba(246, 236, 214, 0.72);
-  padding: 2px 4px;
-  border-radius: 3px;
+  background: rgba(246, 236, 214, 0.85);
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 1px solid #9e7f52;
+  transition: all 0.15s ease;
+}
+
+.minimap-zone:hover {
+  background: #fff6e3;
+  transform: scale(1.06);
+}
+
+.minimap-zone.active {
+  background: var(--sage);
+  color: #fffaf0;
+  border-color: #d9b26f;
+  box-shadow: 0 0 0 2px rgba(217, 178, 111, 0.4);
 }
 
 .minimap-dot {

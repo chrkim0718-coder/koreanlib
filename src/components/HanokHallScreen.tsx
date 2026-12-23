@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Home,
+  MapPin,
   Palette,
   Search,
   Send,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { BOOKS } from '../data/books';
 import { ACCESSORY_OPTIONS, AVATAR_OPTIONS } from '../data/companions';
+import { HANOK_ROOMS, RoomKey } from '../data/rooms';
 import { useRoomSocket } from '../hooks/useRoomSocket';
 import { LibraryStorage, ScreenId } from '../types';
 
@@ -21,106 +23,10 @@ interface HanokHallScreenProps {
   onOpenBook: (bookId: string) => void;
   onAddGuestbook: (message: string, bookTitle?: string) => void;
   onToggleBgm: () => void;
+  bgmTitle?: string;
+  onNextBgm?: () => void;
 }
 
-interface NpcReader {
-  id: string;
-  name: string;
-  sprite: string;
-  x: number; // percentage 0..100
-  y: number; // percentage 0..100
-  lines: string[];
-  bookId: string;
-}
-
-const INITIAL_NPCS: NpcReader[] = [
-  {
-    id: 'npc-1',
-    name: '한옥탐험가',
-    sprite: '/assets/images/avatar_scholar_green.webp',
-    x: 43,
-    y: 65,
-    bookId: 'chunhyang',
-    lines: [
-      '『춘향전』 광한루 장면이 참 곱네요.',
-      '오늘 창호지 너머 햇살이 따뜻해요.',
-    ],
-  },
-  {
-    id: 'npc-2',
-    name: '고전마스터',
-    sprite: '/assets/images/avatar_hanbok_purple.webp',
-    x: 52,
-    y: 55,
-    bookId: 'honggildong',
-    lines: [
-      '이 책 정말 재미있어요!',
-      '『홍길동전』 율도국 대목 읽고 있어요.',
-    ],
-  },
-  {
-    id: 'npc-3',
-    name: '한옥지기',
-    sprite: '/assets/images/avatar_hanbok_sage.webp',
-    x: 61,
-    y: 66,
-    bookId: 'hanja-story',
-    lines: [
-      '『한자야 놀자』 쉴 휴(休) 이야기 추천해요!',
-      '천천히 머물다 가세요 🍵',
-    ],
-  },
-  {
-    id: 'npc-4',
-    name: '책읽는도령',
-    sprite: '/assets/images/avatar_scholar_blue.webp',
-    x: 71,
-    y: 53,
-    bookId: 'simcheong',
-    lines: [
-      '이 부분에 대해 어떻게 생각하세요?',
-      '『심청전』 연꽃 장면은 언제 읽어도 뭉클해요.',
-    ],
-  },
-  {
-    id: 'npc-5',
-    name: '서책애호가',
-    sprite: '/assets/images/avatar_hanbok_pink.webp',
-    x: 29,
-    y: 62,
-    bookId: 'aesop',
-    lines: [
-      '이솝 우화 원문도 같이 읽을 수 있어요!',
-      '조용히 책 읽는 시간이 제일 좋아요 📖',
-    ],
-  },
-];
-
-const SHELF_HOTSPOTS = [
-  {
-    id: 'shelf-classic',
-    label: '고서실 · 춘향전',
-    bookId: 'chunhyang',
-    x: 58,
-    y: 35,
-  },
-  {
-    id: 'shelf-hanja',
-    label: '한자이야기방 · 한자야 놀자',
-    bookId: 'hanja-story',
-    x: 80,
-    y: 37,
-  },
-  {
-    id: 'shelf-world',
-    label: '세계고전서가 · 이솝 우화',
-    bookId: 'aesop',
-    x: 37,
-    y: 39,
-  },
-];
-
-// Walkable floor bounds inside the Hanok hall (prevents walking into walls/ceiling)
 const WALK_BOUNDS = { minX: 16, maxX: 86, minY: 43, maxY: 82 };
 
 export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
@@ -129,15 +35,22 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
   onOpenBook,
   onAddGuestbook,
   onToggleBgm,
+  bgmTitle,
+  onNextBgm,
 }) => {
-  const [playerPos, setPlayerPos] = useState({ x: 50, y: 74 });
+  const [roomKey, setRoomKey] = useState<RoomKey>('main-hall');
+  const room = HANOK_ROOMS[roomKey];
+
+  const [playerPos, setPlayerPos] = useState(room.spawn);
   const [playerBubble, setPlayerBubble] = useState<string>('');
-  const [npcPositions, setNpcPositions] = useState(
-    INITIAL_NPCS.map((n) => ({ id: n.id, x: n.x, y: n.y, lineIdx: 0 }))
+  const [roomToast, setRoomToast] = useState<string>('');
+  const [npcPositions, setNpcPositions] = useState(() =>
+    room.npcs.map((n) => ({ id: n.id, x: n.x, y: n.y, lineIdx: 0 }))
   );
-  const [activeNpcBubble, setActiveNpcBubble] = useState<string>('npc-2');
+  const [activeNpcBubble, setActiveNpcBubble] = useState<string>(room.npcs[0]?.id ?? '');
   const [guestDraft, setGuestDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+
   const keysPressed = useRef<Set<string>>(new Set());
   const stageRef = useRef<HTMLDivElement | null>(null);
   const guestbookListRef = useRef<HTMLDivElement | null>(null);
@@ -150,12 +63,30 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
     sendMove,
     sendChat,
   } = useRoomSocket({
-    roomId: 'main-hall',
+    roomId: roomKey,
     profile: store.profile,
     initialPos: playerPos,
   });
 
   const displayedGuestbook = remoteGuestbook ?? store.guestbook;
+
+  // Reset NPCs and player spawn whenever switching rooms
+  const enterRoom = (nextKey: RoomKey) => {
+    if (nextKey === roomKey) return;
+    const target = HANOK_ROOMS[nextKey];
+    setRoomKey(nextKey);
+    setPlayerPos(target.spawn);
+    setNpcPositions(
+      target.npcs.map((n) => ({ id: n.id, x: n.x, y: n.y, lineIdx: 0 }))
+    );
+    setActiveNpcBubble(target.npcs[0]?.id ?? '');
+    setRoomToast(`${target.name}에 입장했습니다 — ${target.subtitle}`);
+    window.setTimeout(() => {
+      setRoomToast((cur) =>
+        cur.startsWith(target.name) ? '' : cur
+      );
+    }, 3200);
+  };
 
   useEffect(() => {
     if (guestbookListRef.current) {
@@ -185,9 +116,8 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
         keysPressed.current.add(k);
       }
       if (k === 'e') {
-        // Interact with nearest shelf
-        const nearest = SHELF_HOTSPOTS.find(
-          (s) => Math.hypot(s.x - playerPos.x, s.y - playerPos.y) < 18
+        const nearest = room.hotspots.find(
+          (s) => Math.hypot(s.x - playerPos.x, s.y - playerPos.y) < 20
         );
         if (nearest) onOpenBook(nearest.bookId);
       }
@@ -222,17 +152,19 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
       window.removeEventListener('keyup', onKeyUp);
       window.clearInterval(timer);
     };
-  }, [onOpenBook, playerPos.x, playerPos.y, sendMove]);
+  }, [onOpenBook, playerPos.x, playerPos.y, room.hotspots, sendMove]);
 
-  // Gentle ambient NPC speech & subtle strolling (stocksafari cozy vibe)
+  // Gentle ambient NPC speech & subtle strolling
   useEffect(() => {
     const interval = window.setInterval(() => {
-      const pick = INITIAL_NPCS[Math.floor(Math.random() * INITIAL_NPCS.length)];
+      if (room.npcs.length === 0) return;
+      const pick = room.npcs[Math.floor(Math.random() * room.npcs.length)];
       setActiveNpcBubble(pick.id);
       setNpcPositions((prev) =>
         prev.map((p) => {
           if (p.id !== pick.id) return p;
-          const base = INITIAL_NPCS.find((n) => n.id === p.id)!;
+          const base = room.npcs.find((n) => n.id === p.id);
+          if (!base) return p;
           const jitterX = (Math.random() - 0.5) * 5;
           const jitterY = (Math.random() - 0.5) * 4;
           return {
@@ -245,7 +177,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
       );
     }, 4800);
     return () => window.clearInterval(interval);
-  }, []);
+  }, [room.npcs]);
 
   const handleFloorClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!stageRef.current) return;
@@ -283,15 +215,6 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
     );
   }, [searchQuery]);
 
-  const currentZone =
-    playerPos.x < 35
-      ? '정원 창가'
-      : playerPos.y < 52
-      ? '고서실 앞'
-      : playerPos.x > 72
-      ? '휴게실'
-      : '열람실 중앙';
-
   return (
     <div
       className="scene-shell"
@@ -314,14 +237,14 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
                 }}
               />
               {wsStatus === 'connected'
-                ? `실시간 마루 접속 중 · ${onlineCount}명`
-                : '방문자 흔적과 한 줄 방명록'}
+                ? `${room.name} 실시간 접속 중 · ${onlineCount}명`
+                : `${room.name} · 방문자 흔적과 방명록`}
             </div>
           </div>
         </div>
 
         {/* Center Search Box */}
-        <div style={{ position: 'relative', width: '100%', maxWidth: 340 }}>
+        <div style={{ position: 'relative', width: '100%', maxWidth: 320 }}>
           <div
             style={{
               display: 'flex',
@@ -408,25 +331,85 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
           <button
             className={`icon-btn ${store.bgmEnabled ? 'active' : ''}`}
             onClick={onToggleBgm}
-            title="한옥 BGM 토글"
+            title={store.bgmEnabled ? `재생 중: ${bgmTitle ?? '한옥 BGM'}` : '한옥 BGM 켜기 (10곡)'}
           >
             {store.bgmEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}
           </button>
+          {store.bgmEnabled && onNextBgm && (
+            <button
+              className="nav-pill"
+              onClick={onNextBgm}
+              title="다음 곡으로 넘기기"
+              style={{ fontSize: 11.5, padding: '6px 10px' }}
+            >
+              ♪ {bgmTitle} ›
+            </button>
+          )}
         </div>
       </header>
 
-      {/* Interactive Hanok Hall Stage */}
+      {/* Interactive Hanok Multi-Room Stage */}
       <main className="hall-stage-wrap">
         <div
           ref={stageRef}
           className="hall-canvas"
-          style={{ backgroundImage: `url('/assets/images/bg_hall.webp')` }}
+          style={{ backgroundImage: room.backgroundCss }}
           onClick={handleFloorClick}
         >
-          {/* Interactive Bookshelf Hotspots */}
-          {SHELF_HOTSPOTS.map((shelf) => {
+          {/* Current Room Badge (top-left) */}
+          <div
+            style={{
+              position: 'absolute',
+              left: 14,
+              top: 14,
+              zIndex: 20,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '7px 13px',
+              borderRadius: 12,
+              background: 'rgba(26, 18, 12, 0.82)',
+              border: '1px solid rgba(217, 178, 111, 0.45)',
+              backdropFilter: 'blur(6px)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <MapPin size={15} color="#d9b26f" />
+            <div>
+              <div style={{ fontFamily: 'var(--font-serif)', fontSize: 13.5, fontWeight: 700 }}>
+                {room.name}
+              </div>
+              <div style={{ fontSize: 11, color: '#d4c09f' }}>{room.subtitle}</div>
+            </div>
+          </div>
+
+          {/* Room Transition Toast */}
+          {roomToast && (
+            <div
+              style={{
+                position: 'absolute',
+                left: '50%',
+                top: 16,
+                transform: 'translateX(-50%)',
+                zIndex: 30,
+                padding: '8px 16px',
+                borderRadius: 999,
+                background: 'rgba(40, 58, 43, 0.94)',
+                border: '1px solid #9ab886',
+                color: '#f8f2e4',
+                fontSize: 12.5,
+                fontWeight: 600,
+                boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+              }}
+            >
+              🏮 {roomToast}
+            </div>
+          )}
+
+          {/* Interactive Bookshelf Hotspots for Current Room */}
+          {room.hotspots.map((shelf) => {
             const near =
-              Math.hypot(shelf.x - playerPos.x, shelf.y - playerPos.y) < 18;
+              Math.hypot(shelf.x - playerPos.x, shelf.y - playerPos.y) < 20;
             return (
               <button
                 key={shelf.id}
@@ -444,9 +427,14 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
             );
           })}
 
-          {/* NPC Quiet Readers */}
-          {INITIAL_NPCS.map((npc) => {
-            const state = npcPositions.find((p) => p.id === npc.id)!;
+          {/* NPC Quiet Readers in Current Room */}
+          {room.npcs.map((npc) => {
+            const state = npcPositions.find((p) => p.id === npc.id) ?? {
+              id: npc.id,
+              x: npc.x,
+              y: npc.y,
+              lineIdx: 0,
+            };
             const showBubble = activeNpcBubble === npc.id;
             return (
               <div
@@ -530,7 +518,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
             />
           </div>
 
-          {/* Bottom-Left Minimap */}
+          {/* Bottom-Left Interactive Room Minimap */}
           <div
             className="hall-minimap"
             onClick={(e) => e.stopPropagation()}
@@ -545,54 +533,38 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
               }}
             >
               <span>한옥도서관 지도</span>
-              <span style={{ fontSize: 11, color: '#c5b495' }}>WASD / 클릭</span>
+              <span style={{ fontSize: 10.5, color: '#c5b495' }}>방 클릭 이동</span>
             </div>
             <div className="minimap-grid">
               <button
                 type="button"
-                className="minimap-zone"
+                className={`minimap-zone ${roomKey === 'archive' ? 'active' : ''}`}
                 style={{ left: 6, top: 6 }}
-                onClick={() => {
-                  setPlayerPos({ x: 56, y: 46 });
-                  sendMove(56, 46);
-                }}
-                title="고서실 앞으로 이동"
+                onClick={() => enterRoom('archive')}
               >
                 고서실
               </button>
               <button
                 type="button"
-                className="minimap-zone"
-                style={{ left: '40%', top: 6 }}
-                onClick={() => {
-                  setPlayerPos({ x: 50, y: 66 });
-                  sendMove(50, 66);
-                }}
-                title="열람실 중앙으로 이동"
+                className={`minimap-zone ${roomKey === 'main-hall' ? 'active' : ''}`}
+                style={{ left: '37%', top: 6 }}
+                onClick={() => enterRoom('main-hall')}
               >
                 열람실
               </button>
               <button
                 type="button"
-                className="minimap-zone"
+                className={`minimap-zone ${roomKey === 'lounge' ? 'active' : ''}`}
                 style={{ right: 6, top: 6 }}
-                onClick={() => {
-                  setPlayerPos({ x: 78, y: 64 });
-                  sendMove(78, 64);
-                }}
-                title="휴게실로 이동"
+                onClick={() => enterRoom('lounge')}
               >
                 휴게실
               </button>
               <button
                 type="button"
-                className="minimap-zone"
+                className={`minimap-zone ${roomKey === 'garden' ? 'active' : ''}`}
                 style={{ left: 6, bottom: 6 }}
-                onClick={() => {
-                  setPlayerPos({ x: 24, y: 68 });
-                  sendMove(24, 68);
-                }}
-                title="정원 창가로 이동"
+                onClick={() => enterRoom('garden')}
               >
                 정원
               </button>
@@ -602,7 +574,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
               />
             </div>
             <div style={{ fontSize: 11.5, color: '#e8d8ba' }}>
-              🪷 현재 위치: <strong>{currentZone}</strong>
+              🪷 현재 공간: <strong>{room.name}</strong>
             </div>
           </div>
 
@@ -625,7 +597,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
             </button>
           </div>
 
-          {/* Bottom-Right Cozy One-Line Guestbook (한 줄 방명록) */}
+          {/* Bottom-Right Real-Time Chat / Guestbook */}
           <div
             className="hall-guestbook"
             onClick={(e) => e.stopPropagation()}
@@ -641,7 +613,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
                 alignItems: 'center',
               }}
             >
-              <span>{wsStatus === 'connected' ? '실시간 대화 · 방명록' : '한 줄 방명록'}</span>
+              <span>{wsStatus === 'connected' ? `${room.shortName} 대화 · 방명록` : '한 줄 방명록'}</span>
               <span style={{ fontSize: 11, color: '#b7cca3', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <Users size={12} />
                 {wsStatus === 'connected' ? `${onlineCount}명 접속` : '조용한 독서 흔적'}
@@ -662,7 +634,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
                 className="guestbook-input"
                 type="text"
                 maxLength={80}
-                placeholder="한 줄 감상 남기기..."
+                placeholder={`${room.shortName}에 한 줄 남기기...`}
                 value={guestDraft}
                 onChange={(e) => setGuestDraft(e.target.value)}
               />

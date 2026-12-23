@@ -33,6 +33,8 @@ interface ReaderScreenProps {
   onSelectCompanion: (companionId: string) => void;
   onSetFontSize: (size: 'sm' | 'md' | 'lg') => void;
   onToggleBgm: () => void;
+  bgmTitle?: string;
+  onNextBgm?: () => void;
 }
 
 type ModalMode = null | 'shelf' | 'chapters' | 'records';
@@ -49,6 +51,8 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   onSelectCompanion,
   onSetFontSize,
   onToggleBgm,
+  bgmTitle,
+  onNextBgm,
 }) => {
   const book = useMemo(() => getBookById(store.currentBookId), [store.currentBookId]);
   const totalPages = book.pages.length;
@@ -196,10 +200,20 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
           <button
             className={`icon-btn ${store.bgmEnabled ? 'active' : ''}`}
             onClick={onToggleBgm}
-            title={store.bgmEnabled ? '배경음악 끄기' : '한옥 배경음악 켜기'}
+            title={store.bgmEnabled ? `재생 중: ${bgmTitle ?? '한옥 BGM'} (클릭하여 끄기)` : '한옥 배경음악 켜기 (10곡)'}
           >
             {store.bgmEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}
           </button>
+          {store.bgmEnabled && onNextBgm && (
+            <button
+              className="nav-pill"
+              onClick={onNextBgm}
+              title="다음 곡으로 넘기기"
+              style={{ fontSize: 11.5, padding: '6px 10px' }}
+            >
+              ♪ {bgmTitle} ›
+            </button>
+          )}
         </div>
       </header>
 

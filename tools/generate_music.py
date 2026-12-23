@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-YuE Studio (yue2_worker.py) 기반 한옥 고전문학 도서관 BGM 생성 스크립트
+YuE Studio (yue2_worker.py) 기반 한옥도서관 10곡 BGM 생성 스크립트
 - Night Series (nighthospital / stocksafari)의 YuE2 파이프라인 재사용
-- Draw Things와 메모리 충돌을 피하기 위해 이미지 생성 완료 후 단독 실행
+- 이미 생성된 OGG 파일은 자동으로 건너뜀
 - ffmpeg 크로스페이드 기반 seamless OGG 루프 변환
 """
 import importlib.util
@@ -39,6 +39,94 @@ pipeline.TRACKS = [
             "cozy sunlit Korean traditional Hanok courtyard library afternoon, "
             "gentle daegeum bamboo flute, warm acoustic guitar, soft gayageum harmonics, "
             "relaxing peaceful village library ambience, slow warm melody, seamless loop"
+        ),
+    },
+    {
+        "id": "hanok_rain",
+        "out": "public/assets/music/hanok_rain.ogg",
+        "seed": 7503,
+        "style": (
+            "pure instrumental, no vocals, no singing, no speech, "
+            "rainy afternoon in a traditional Korean Hanok study, soft melancholic piano, "
+            "gentle haegeum bowed strings, warm cozy rain ambience, "
+            "slow comforting reading music, seamless loop"
+        ),
+    },
+    {
+        "id": "hanok_dawn",
+        "out": "public/assets/music/hanok_dawn.ogg",
+        "seed": 7504,
+        "style": (
+            "pure instrumental, no vocals, no singing, no speech, "
+            "misty dawn over a quiet Korean Hanok garden, tranquil wooden flute, "
+            "soft harp arpeggios, warm minimal ambient pads, "
+            "meditative peaceful morning melody, slow tempo, seamless loop"
+        ),
+    },
+    {
+        "id": "hanok_moonlight",
+        "out": "public/assets/music/hanok_moonlight.ogg",
+        "seed": 7505,
+        "style": (
+            "pure instrumental, no vocals, no singing, no speech, "
+            "moonlit traditional Korean pavilion at night, lyrical gayageum solo, "
+            "delicate resonant chimes, gentle soft strings, "
+            "poetic nostalgic Korean classic literature mood, slow tempo, seamless loop"
+        ),
+    },
+    {
+        "id": "hanok_tea",
+        "out": "public/assets/music/hanok_tea.ogg",
+        "seed": 7506,
+        "style": (
+            "pure instrumental, no vocals, no singing, no speech, "
+            "cozy Korean traditional tea room inside a wooden Hanok library, "
+            "warm fingerstyle acoustic guitar, gentle kalimba, soft upright bass, "
+            "relaxed comforting afternoon lo-fi folk, seamless loop"
+        ),
+    },
+    {
+        "id": "hanok_bamboo",
+        "out": "public/assets/music/hanok_bamboo.ogg",
+        "seed": 7507,
+        "style": (
+            "pure instrumental, no vocals, no singing, no speech, "
+            "breeze through a green bamboo grove beside a Hanok courtyard, "
+            "airy bamboo flute, crisp plucked strings, warm soft acoustic piano, "
+            "fresh serene East Asian nature soundtrack, seamless loop"
+        ),
+    },
+    {
+        "id": "hanok_autumn",
+        "out": "public/assets/music/hanok_autumn.ogg",
+        "seed": 7508,
+        "style": (
+            "pure instrumental, no vocals, no singing, no speech, "
+            "golden autumn leaves falling in a Korean Hanok courtyard, "
+            "warm expressive cello, gentle solo piano, subtle acoustic guitar, "
+            "wistful warm nostalgic classical chamber mood, slow tempo, seamless loop"
+        ),
+    },
+    {
+        "id": "hanok_winter",
+        "out": "public/assets/music/hanok_winter.ogg",
+        "seed": 7509,
+        "style": (
+            "pure instrumental, no vocals, no singing, no speech, "
+            "snowy winter night inside a warm lantern-lit Hanok archive room, "
+            "delicate celesta, soft felt piano, warm sustained string pads, "
+            "hushed cozy lullaby atmosphere for reading, seamless loop"
+        ),
+    },
+    {
+        "id": "hanok_spring",
+        "out": "public/assets/music/hanok_spring.ogg",
+        "seed": 7510,
+        "style": (
+            "pure instrumental, no vocals, no singing, no speech, "
+            "plum blossoms blooming in a sunny Korean Hanok library garden, "
+            "bright gentle gayageum, cheerful wooden flute, warm acoustic harp, "
+            "uplifting peaceful springtime melody, seamless loop"
         ),
     },
 ]

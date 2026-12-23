@@ -4,6 +4,7 @@ import {
   Bookmark,
   ChevronLeft,
   ChevronRight,
+  Headphones,
   Highlighter,
   Library,
   List,
@@ -12,6 +13,7 @@ import {
   PenLine,
   Search,
   Sparkles,
+  Square,
   Trash2,
   Volume2,
   VolumeX,
@@ -19,6 +21,7 @@ import {
 } from 'lucide-react';
 import { BOOKS, getBookById } from '../data/books';
 import { COMPANION_READERS, DAILY_CALENDAR_QUOTES } from '../data/companions';
+import { useSpeechReader } from '../hooks/useSpeechReader';
 import { LibraryStorage, ScreenId } from '../types';
 
 interface ReaderScreenProps {
@@ -87,6 +90,18 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
 
   const calendarItem = DAILY_CALENDAR_QUOTES[calendarIdx % DAILY_CALENDAR_QUOTES.length];
   const progressPercent = Math.round((currentPageNum / totalPages) * 100);
+
+  const tts = useSpeechReader({
+    bookId: book.id,
+    pageNumber: currentPageNum,
+    totalPages,
+    paragraphs: page.paragraphs,
+    onNextPage: () => {
+      if (currentPageNum < totalPages) {
+        onSetPage(book.id, currentPageNum + 1);
+      }
+    },
+  });
 
   const goChapter = (delta: number) => {
     const idx = book.chapters.findIndex((c) => c.index === page.chapterIndex);
@@ -281,12 +296,89 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                   <span className="cloud-ornament">☁</span>
                   <span>{page.heading}</span>
                 </h1>
-                <span className="seal-stamp">{book.sealText}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  {tts.supported && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={tts.toggle}
+                        title={tts.isSpeaking ? '낭독 멈추기' : '이 페이지 소리내어 읽기 (TTS)'}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          padding: '5px 10px',
+                          borderRadius: 999,
+                          fontSize: 12,
+                          fontWeight: 700,
+                          background: tts.isSpeaking ? '#5e714c' : 'rgba(94, 113, 76, 0.14)',
+                          color: tts.isSpeaking ? '#fffaf0' : '#3a2b1c',
+                          border: '1px solid rgba(94, 113, 76, 0.45)',
+                        }}
+                      >
+                        {tts.isSpeaking ? <Square size={12} /> : <Headphones size={13} />}
+                        <span>{tts.isSpeaking ? '낭독 중지' : '낭독 듣기'}</span>
+                      </button>
+                      {tts.isSpeaking && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={tts.cycleRate}
+                            title="낭독 속도 변경"
+                            style={{
+                              padding: '4px 8px',
+                              borderRadius: 999,
+                              fontSize: 11,
+                              fontWeight: 700,
+                              background: 'rgba(181, 149, 104, 0.2)',
+                              color: '#4a3525',
+                              border: '1px solid #bfa274',
+                            }}
+                          >
+                            {tts.rate}×
+                          </button>
+                          <button
+                            type="button"
+                            onClick={tts.toggleAutoNext}
+                            title="끝나면 자동으로 다음 쪽 이어읽기"
+                            style={{
+                              padding: '4px 8px',
+                              borderRadius: 999,
+                              fontSize: 11,
+                              fontWeight: 700,
+                              background: tts.autoNext ? 'rgba(94,113,76,0.22)' : 'transparent',
+                              color: '#4a3525',
+                              border: '1px solid #bfa274',
+                            }}
+                          >
+                            {tts.autoNext ? '이어읽기 ON' : '한 쪽만'}
+                          </button>
+                        </>
+                      )}
+                    </>
+                  )}
+                  <span className="seal-stamp">{book.sealText}</span>
+                </div>
               </div>
 
               <div className={`book-prose font-${store.fontSize}`}>
                 {page.paragraphs.map((para, idx) => (
-                  <p key={idx}>{para}</p>
+                  <p
+                    key={idx}
+                    style={
+                      tts.activeParagraphIdx === idx
+                        ? {
+                            background: 'rgba(94, 113, 76, 0.14)',
+                            borderRadius: 8,
+                            padding: '6px 10px',
+                            margin: '0 -10px',
+                            transition: 'background 0.25s ease',
+                          }
+                        : undefined
+                    }
+                  >
+                    {para}
+                  </p>
                 ))}
 
                 {/* Interactive Featured Quote for Highlighting */}

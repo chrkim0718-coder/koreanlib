@@ -295,7 +295,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                     <Sparkles size={12} />
                     {isHighlighted ? '하이라이트 저장됨 (클릭하여 해제)' : '오늘의 핵심 문장 (클릭하여 하이라이트)'}
                   </div>
-                  “{page.featuredQuote}”
+                  {page.featuredQuote.startsWith('“')
+                    ? page.featuredQuote
+                    : `“${page.featuredQuote}”`}
                 </div>
 
                 {/* Optional Hanja Study Cards */}

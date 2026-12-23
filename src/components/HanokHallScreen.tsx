@@ -138,6 +138,13 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const keysPressed = useRef<Set<string>>(new Set());
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const guestbookListRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (guestbookListRef.current) {
+      guestbookListRef.current.scrollTop = guestbookListRef.current.scrollHeight;
+    }
+  }, [store.guestbook.length]);
 
   const playerAvatar =
     AVATAR_OPTIONS.find((a) => a.id === store.profile.avatarId) ??
@@ -523,7 +530,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
                 조용한 독서 흔적
               </span>
             </div>
-            <div className="guestbook-list">
+            <div className="guestbook-list" ref={guestbookListRef}>
               {store.guestbook.slice(-6).map((entry) => (
                 <div key={entry.id}>
                   <strong style={{ color: entry.isUser ? '#f4c77b' : '#b7d39c' }}>

@@ -6,11 +6,13 @@ import {
   Search,
   Send,
   Sparkles,
+  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { BOOKS } from '../data/books';
 import { ACCESSORY_OPTIONS, AVATAR_OPTIONS } from '../data/companions';
+import { useRoomSocket } from '../hooks/useRoomSocket';
 import { LibraryStorage, ScreenId } from '../types';
 
 interface HanokHallScreenProps {
@@ -140,11 +142,26 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const guestbookListRef = useRef<HTMLDivElement | null>(null);
 
+  const {
+    status: wsStatus,
+    peers: remotePeers,
+    onlineCount,
+    remoteGuestbook,
+    sendMove,
+    sendChat,
+  } = useRoomSocket({
+    roomId: 'main-hall',
+    profile: store.profile,
+    initialPos: playerPos,
+  });
+
+  const displayedGuestbook = remoteGuestbook ?? store.guestbook;
+
   useEffect(() => {
     if (guestbookListRef.current) {
       guestbookListRef.current.scrollTop = guestbookListRef.current.scrollHeight;
     }
-  }, [store.guestbook.length]);
+  }, [displayedGuestbook.length]);
 
   const playerAvatar =
     AVATAR_OPTIONS.find((a) => a.id === store.profile.avatarId) ??
@@ -192,10 +209,12 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
       if (keys.has('s') || keys.has('arrowdown')) dy += 0.9;
       if (dx === 0 && dy === 0) return;
 
-      setPlayerPos((prev) => ({
-        x: Math.min(WALK_BOUNDS.maxX, Math.max(WALK_BOUNDS.minX, prev.x + dx)),
-        y: Math.min(WALK_BOUNDS.maxY, Math.max(WALK_BOUNDS.minY, prev.y + dy)),
-      }));
+      setPlayerPos((prev) => {
+        const nextX = Math.min(WALK_BOUNDS.maxX, Math.max(WALK_BOUNDS.minX, prev.x + dx));
+        const nextY = Math.min(WALK_BOUNDS.maxY, Math.max(WALK_BOUNDS.minY, prev.y + dy));
+        sendMove(nextX, nextY);
+        return { x: nextX, y: nextY };
+      });
     }, 32);
 
     return () => {
@@ -203,7 +222,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
       window.removeEventListener('keyup', onKeyUp);
       window.clearInterval(timer);
     };
-  }, [onOpenBook, playerPos.x, playerPos.y]);
+  }, [onOpenBook, playerPos.x, playerPos.y, sendMove]);
 
   // Gentle ambient NPC speech & subtle strolling (stocksafari cozy vibe)
   useEffect(() => {
@@ -233,17 +252,20 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
     const rect = stageRef.current.getBoundingClientRect();
     const xPct = ((e.clientX - rect.left) / rect.width) * 100;
     const yPct = ((e.clientY - rect.top) / rect.height) * 100;
-    setPlayerPos({
-      x: Math.min(WALK_BOUNDS.maxX, Math.max(WALK_BOUNDS.minX, xPct)),
-      y: Math.min(WALK_BOUNDS.maxY, Math.max(WALK_BOUNDS.minY, yPct)),
-    });
+    const nextX = Math.min(WALK_BOUNDS.maxX, Math.max(WALK_BOUNDS.minX, xPct));
+    const nextY = Math.min(WALK_BOUNDS.maxY, Math.max(WALK_BOUNDS.minY, yPct));
+    setPlayerPos({ x: nextX, y: nextY });
+    sendMove(nextX, nextY);
   };
 
   const handleGuestbookSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = guestDraft.trim();
     if (!trimmed) return;
-    onAddGuestbook(trimmed);
+    const sentOnline = sendChat(trimmed);
+    if (!sentOnline) {
+      onAddGuestbook(trimmed);
+    }
     setPlayerBubble(trimmed);
     setGuestDraft('');
     window.setTimeout(() => {
@@ -281,7 +303,20 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
           <div className="brand-emblem">韓</div>
           <div>
             <div className="brand-title">한옥도서관</div>
-            <div className="brand-sub">방문자 흔적과 한 줄 방명록</div>
+            <div className="brand-sub" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  background: wsStatus === 'connected' ? '#77c768' : '#c8a97e',
+                  display: 'inline-block',
+                }}
+              />
+              {wsStatus === 'connected'
+                ? `실시간 마루 접속 중 · ${onlineCount}명`
+                : '방문자 흔적과 한 줄 방명록'}
+            </div>
           </div>
         </div>
 
@@ -437,6 +472,42 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
             );
           })}
 
+          {/* Real-Time Multiplayer Peers (Cloudflare Durable Objects) */}
+          {remotePeers.map((peer) => {
+            const peerAvatar =
+              AVATAR_OPTIONS.find((a) => a.id === peer.avatarId) ??
+              AVATAR_OPTIONS[0];
+            const peerAcc = ACCESSORY_OPTIONS.find(
+              (a) => a.id === peer.accessory
+            );
+            return (
+              <div
+                key={peer.id}
+                className="hall-character"
+                style={{
+                  left: `${peer.x}%`,
+                  top: `${peer.y}%`,
+                  zIndex: Math.round(peer.y),
+                }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {peer.bubble && <div className="speech-bubble">{peer.bubble}</div>}
+                <div
+                  className="nameplate"
+                  style={{ background: 'rgba(55, 86, 118, 0.92)', borderColor: '#b7d4f2' }}
+                >
+                  {peer.nickname}{' '}
+                  {peerAcc && peerAcc.id !== 'none' ? peerAcc.badge : ''}
+                </div>
+                <img
+                  className="hall-sprite"
+                  src={peerAvatar.sprite}
+                  alt={peer.nickname}
+                />
+              </div>
+            );
+          })}
+
           {/* Player Avatar */}
           <div
             className="hall-character"
@@ -523,15 +594,17 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
                 color: '#f7ecda',
                 display: 'flex',
                 justifyContent: 'space-between',
+                alignItems: 'center',
               }}
             >
-              <span>한 줄 방명록</span>
-              <span style={{ fontSize: 11, color: '#b7cca3' }}>
-                조용한 독서 흔적
+              <span>{wsStatus === 'connected' ? '실시간 대화 · 방명록' : '한 줄 방명록'}</span>
+              <span style={{ fontSize: 11, color: '#b7cca3', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <Users size={12} />
+                {wsStatus === 'connected' ? `${onlineCount}명 접속` : '조용한 독서 흔적'}
               </span>
             </div>
             <div className="guestbook-list" ref={guestbookListRef}>
-              {store.guestbook.slice(-6).map((entry) => (
+              {displayedGuestbook.slice(-12).map((entry) => (
                 <div key={entry.id}>
                   <strong style={{ color: entry.isUser ? '#f4c77b' : '#b7d39c' }}>
                     {entry.author}:

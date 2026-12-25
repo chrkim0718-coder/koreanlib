@@ -30,6 +30,7 @@ export function useRoomSocket({
   const [peers, setPeers] = useState<Record<string, RemotePeer>>({});
   const [onlineCount, setOnlineCount] = useState<number>(1);
   const [remoteGuestbook, setRemoteGuestbook] = useState<GuestbookEntry[] | null>(null);
+  const [aiNpcBubble, setAiNpcBubble] = useState<string>('');
 
   const wsRef = useRef<WebSocket | null>(null);
   const selfIdRef = useRef<string>('');
@@ -45,6 +46,11 @@ export function useRoomSocket({
   useEffect(() => {
     let closed = false;
     let reconnectTimer: number | undefined;
+
+    // Immediately clear previous room's peers & chat when switching rooms
+    setPeers({});
+    setRemoteGuestbook([]);
+    setOnlineCount(1);
 
     const connect = () => {
       if (closed) return;
@@ -107,7 +113,7 @@ export function useRoomSocket({
             setOnlineCount(data.onlineCount);
           }
           if (Array.isArray(data.guestbook)) {
-            setRemoteGuestbook(data.guestbook as GuestbookEntry[]);
+            setRemoteGuestbook((data.guestbook as GuestbookEntry[]).slice(-30));
           }
           return;
         }
@@ -157,6 +163,25 @@ export function useRoomSocket({
           return;
         }
 
+        if (data.type === 'chat_reset') {
+          setRemoteGuestbook([]);
+          return;
+        }
+
+        if (data.type === 'ai_reply' && data.entry) {
+          const entry = data.entry as GuestbookEntry;
+          setRemoteGuestbook((prev) => {
+            const list = prev ?? [];
+            if (list.some((item) => item.id === entry.id)) return list;
+            return [...list, entry].slice(-30);
+          });
+          setAiNpcBubble(entry.message);
+          window.setTimeout(() => {
+            setAiNpcBubble((cur) => (cur === entry.message ? '' : cur));
+          }, 9000);
+          return;
+        }
+
         if (data.type === 'chat' && data.entry) {
           const entry = data.entry as GuestbookEntry;
           const peerId = String(data.peerId ?? '');
@@ -165,7 +190,7 @@ export function useRoomSocket({
           setRemoteGuestbook((prev) => {
             const list = prev ?? [];
             if (list.some((item) => item.id === entry.id)) return list;
-            return [...list, { ...entry, isUser: isSelf }].slice(-40);
+            return [...list, { ...entry, isUser: isSelf }].slice(-30);
           });
 
           if (!isSelf && peerId) {
@@ -238,20 +263,24 @@ export function useRoomSocket({
     }
   }, []);
 
-  const sendChat = useCallback((message: string, bookTitle?: string): boolean => {
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'chat', message, bookTitle }));
-      return true;
-    }
-    return false;
-  }, []);
+  const sendChat = useCallback(
+    (message: string, bookTitle?: string): boolean => {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'chat', roomId, message, bookTitle }));
+        return true;
+      }
+      return false;
+    },
+    [roomId]
+  );
 
   return {
     status,
     peers: Object.values(peers),
     onlineCount,
     remoteGuestbook,
+    aiNpcBubble,
     sendMove,
     sendChat,
   };

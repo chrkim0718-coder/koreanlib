@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Home,
+  Library,
   MapPin,
   Palette,
   Search,
@@ -16,6 +17,8 @@ import { ACCESSORY_OPTIONS, AVATAR_OPTIONS } from '../data/companions';
 import { HANOK_ROOMS, RoomKey } from '../data/rooms';
 import { useRoomSocket } from '../hooks/useRoomSocket';
 import { LibraryStorage, ScreenId } from '../types';
+import { validateGuestbookMessage } from '../utils/chatFilter';
+import { AvatarWithAccessory } from './AvatarWithAccessory';
 
 interface HanokHallScreenProps {
   store: LibraryStorage;
@@ -46,14 +49,27 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
   const [playerPos, setPlayerPos] = useState(room.spawn);
   const [playerBubble, setPlayerBubble] = useState<string>('');
   const [roomToast, setRoomToast] = useState<string>('');
+  const [roomCounts, setRoomCounts] = useState<Record<RoomKey, number>>({
+    archive: 0,
+    'main-hall': 0,
+    lounge: 0,
+    garden: 0,
+  });
   const [npcPositions, setNpcPositions] = useState(() =>
     room.npcs.map((n) => ({ id: n.id, x: n.x, y: n.y, lineIdx: 0 }))
   );
   const [activeNpcBubble, setActiveNpcBubble] = useState<string>(room.npcs[0]?.id ?? '');
   const [guestDraft, setGuestDraft] = useState('');
+  const [chatNotice, setChatNotice] = useState('');
+  const [cooldownSec, setCooldownSec] = useState(0);
+  const lastChatSentAtRef = useRef<number>(0);
+  const lastChatTextRef = useRef<string>('');
   const [searchQuery, setSearchQuery] = useState('');
 
   const keysPressed = useRef<Set<string>>(new Set());
+  const targetPosRef = useRef<{ x: number; y: number } | null>(null);
+  const draggingPointerId = useRef<number | null>(null);
+  const [tapRipple, setTapRipple] = useState<{ x: number; y: number; key: number } | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const guestbookListRef = useRef<HTMLDivElement | null>(null);
 
@@ -62,6 +78,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
     peers: remotePeers,
     onlineCount,
     remoteGuestbook,
+    aiNpcBubble,
     sendMove,
     sendChat,
   } = useRoomSocket({
@@ -70,12 +87,41 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
     initialPos: playerPos,
   });
 
-  const displayedGuestbook = remoteGuestbook ?? store.guestbook;
+  const displayedGuestbook = wsStatus === 'connected' ? (remoteGuestbook ?? []) : store.guestbook;
+
+  // Poll live per-room real user counts so the minimap shows where people actually are
+  useEffect(() => {
+    const apiOrigin =
+      import.meta.env.VITE_API_ORIGIN ||
+      (window.location.hostname.endsWith('.workers.dev')
+        ? window.location.origin
+        : 'https://hanok-library.justseoul.workers.dev');
+    let active = true;
+    const fetchCounts = () => {
+      fetch(`${apiOrigin}/api/rooms/counts`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { counts?: Partial<Record<RoomKey, number>> } | null) => {
+          if (!active || !data?.counts) return;
+          setRoomCounts((prev) => ({ ...prev, ...data.counts }));
+        })
+        .catch(() => {
+          // ignore offline
+        });
+    };
+    fetchCounts();
+    const timer = window.setInterval(fetchCounts, 10000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [roomKey, onlineCount]);
 
   // Reset NPCs and player spawn whenever switching rooms
   const enterRoom = (nextKey: RoomKey) => {
     if (nextKey === roomKey) return;
     const target = HANOK_ROOMS[nextKey];
+    targetPosRef.current = null;
+    draggingPointerId.current = null;
     setRoomKey(nextKey);
     setPlayerPos(target.spawn);
     setNpcPositions(
@@ -103,7 +149,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
     (a) => a.id === store.profile.accessory
   );
 
-  // Smooth WASD / Arrow movement loop
+  // Smooth WASD / Arrow + Touch/Click walk-to-target movement loop
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -115,6 +161,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
         e.preventDefault();
+        targetPosRef.current = null;
         keysPressed.current.add(k);
       }
       if (k === 'e') {
@@ -132,18 +179,44 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
 
     const timer = window.setInterval(() => {
       const keys = keysPressed.current;
-      if (keys.size === 0) return;
-      let dx = 0;
-      let dy = 0;
-      if (keys.has('a') || keys.has('arrowleft')) dx -= 1.1;
-      if (keys.has('d') || keys.has('arrowright')) dx += 1.1;
-      if (keys.has('w') || keys.has('arrowup')) dy -= 0.9;
-      if (keys.has('s') || keys.has('arrowdown')) dy += 0.9;
-      if (dx === 0 && dy === 0) return;
+      if (keys.size > 0) {
+        let dx = 0;
+        let dy = 0;
+        if (keys.has('a') || keys.has('arrowleft')) dx -= 1.1;
+        if (keys.has('d') || keys.has('arrowright')) dx += 1.1;
+        if (keys.has('w') || keys.has('arrowup')) dy -= 0.9;
+        if (keys.has('s') || keys.has('arrowdown')) dy += 0.9;
+        if (dx === 0 && dy === 0) return;
+
+        setPlayerPos((prev) => {
+          const nextX = Math.min(WALK_BOUNDS.maxX, Math.max(WALK_BOUNDS.minX, prev.x + dx));
+          const nextY = Math.min(WALK_BOUNDS.maxY, Math.max(WALK_BOUNDS.minY, prev.y + dy));
+          sendMove(nextX, nextY);
+          return { x: nextX, y: nextY };
+        });
+        return;
+      }
+
+      const target = targetPosRef.current;
+      if (!target) return;
 
       setPlayerPos((prev) => {
-        const nextX = Math.min(WALK_BOUNDS.maxX, Math.max(WALK_BOUNDS.minX, prev.x + dx));
-        const nextY = Math.min(WALK_BOUNDS.maxY, Math.max(WALK_BOUNDS.minY, prev.y + dy));
+        const dx = target.x - prev.x;
+        const dy = target.y - prev.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= 1.25) {
+          if (draggingPointerId.current === null) {
+            targetPosRef.current = null;
+          }
+          if (dist > 0.05) {
+            sendMove(target.x, target.y);
+            return { x: target.x, y: target.y };
+          }
+          return prev;
+        }
+        const step = 1.35;
+        const nextX = Math.min(WALK_BOUNDS.maxX, Math.max(WALK_BOUNDS.minX, prev.x + (dx / dist) * step));
+        const nextY = Math.min(WALK_BOUNDS.maxY, Math.max(WALK_BOUNDS.minY, prev.y + (dy / dist) * step));
         sendMove(nextX, nextY);
         return { x: nextX, y: nextY };
       });
@@ -181,29 +254,99 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
     return () => window.clearInterval(interval);
   }, [room.npcs]);
 
-  const handleFloorClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!stageRef.current) return;
+  const getStageCoords = (clientX: number, clientY: number) => {
+    if (!stageRef.current) return null;
     const rect = stageRef.current.getBoundingClientRect();
-    const xPct = ((e.clientX - rect.left) / rect.width) * 100;
-    const yPct = ((e.clientY - rect.top) / rect.height) * 100;
-    const nextX = Math.min(WALK_BOUNDS.maxX, Math.max(WALK_BOUNDS.minX, xPct));
-    const nextY = Math.min(WALK_BOUNDS.maxY, Math.max(WALK_BOUNDS.minY, yPct));
-    setPlayerPos({ x: nextX, y: nextY });
-    sendMove(nextX, nextY);
+    const xPct = ((clientX - rect.left) / rect.width) * 100;
+    const yPct = ((clientY - rect.top) / rect.height) * 100;
+    return {
+      x: Math.min(WALK_BOUNDS.maxX, Math.max(WALK_BOUNDS.minX, xPct)),
+      y: Math.min(WALK_BOUNDS.maxY, Math.max(WALK_BOUNDS.minY, yPct)),
+    };
   };
+
+  const isInteractiveOverlay = (target: EventTarget | null) => {
+    if (!(target instanceof HTMLElement)) return false;
+    return Boolean(
+      target.closest(
+        'button, input, textarea, .hall-minimap, .hall-bottom-dock, .hall-guestbook, .hall-hotspot, .hall-character, .hall-room-badge'
+      )
+    );
+  };
+
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (isInteractiveOverlay(e.target)) return;
+    const coords = getStageCoords(e.clientX, e.clientY);
+    if (!coords) return;
+    draggingPointerId.current = e.pointerId;
+    targetPosRef.current = coords;
+    setTapRipple({ x: coords.x, y: coords.y, key: Date.now() });
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unavailable
+    }
+  };
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (draggingPointerId.current !== e.pointerId) return;
+    const coords = getStageCoords(e.clientX, e.clientY);
+    if (!coords) return;
+    targetPosRef.current = coords;
+  };
+
+  const handleStagePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (draggingPointerId.current !== e.pointerId) return;
+    draggingPointerId.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
+  useEffect(() => {
+    if (cooldownSec <= 0) return;
+    const t = window.setInterval(() => {
+      const remain = Math.ceil((3000 - (Date.now() - lastChatSentAtRef.current)) / 1000);
+      setCooldownSec(remain > 0 ? remain : 0);
+    }, 250);
+    return () => window.clearInterval(t);
+  }, [cooldownSec]);
 
   const handleGuestbookSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = guestDraft.trim();
-    if (!trimmed) return;
-    const sentOnline = sendChat(trimmed);
-    if (!sentOnline) {
-      onAddGuestbook(trimmed);
+    const now = Date.now();
+    const remainMs = 3000 - (now - lastChatSentAtRef.current);
+    if (remainMs > 0) {
+      const sec = Math.ceil(remainMs / 1000);
+      setCooldownSec(sec);
+      setChatNotice(`잠시 후 다시 남겨 주세요 (${sec}초)`);
+      return;
     }
-    setPlayerBubble(trimmed);
+
+    const check = validateGuestbookMessage(guestDraft, lastChatTextRef.current);
+    if (!check.ok) {
+      setChatNotice(check.reason);
+      return;
+    }
+
+    lastChatSentAtRef.current = now;
+    lastChatTextRef.current = check.text;
+    setCooldownSec(3);
+    setChatNotice('');
+
+    const sentOnline = sendChat(check.text);
+    if (!sentOnline) {
+      onAddGuestbook(check.text);
+    }
+    setPlayerBubble(check.text);
     setGuestDraft('');
     window.setTimeout(() => {
-      setPlayerBubble((cur) => (cur === trimmed ? '' : cur));
+      setPlayerBubble((cur) => (cur === check.text ? '' : cur));
     }, 6500);
   };
 
@@ -317,14 +460,18 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
         </div>
 
         {/* Right Nav */}
-        <div className="topbar-nav">
+        <nav className="topbar-nav">
           <button className="nav-pill" onClick={() => onNavigate('lobby')}>
             <Home size={14} />
             로비
           </button>
-          <button className="nav-pill active" onClick={() => onNavigate('reader')}>
+          <button className="nav-pill" onClick={() => onNavigate('reader')}>
             <BookOpen size={14} />
-            책 읽기
+            열람실
+          </button>
+          <button className="nav-pill active" onClick={() => onNavigate('hall')}>
+            <Library size={14} />
+            마루
           </button>
           <button className="nav-pill" onClick={() => onNavigate('studio')}>
             <Palette size={14} />
@@ -348,7 +495,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
               ♪ {bgmTitle} ›
             </button>
           )}
-        </div>
+        </nav>
       </header>
 
       {/* Interactive Hanok Multi-Room Stage */}
@@ -357,10 +504,22 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
           ref={stageRef}
           className="hall-canvas"
           style={{ backgroundImage: room.backgroundCss }}
-          onClick={handleFloorClick}
+          onPointerDown={handleStagePointerDown}
+          onPointerMove={handleStagePointerMove}
+          onPointerUp={handleStagePointerEnd}
+          onPointerCancel={handleStagePointerEnd}
         >
+          {tapRipple && (
+            <div
+              key={tapRipple.key}
+              className="hall-tap-ripple"
+              style={{ left: `${tapRipple.x}%`, top: `${tapRipple.y}%` }}
+            />
+          )}
+
           {/* Current Room Badge (top-left) */}
           <div
+            className="hall-room-badge"
             style={{
               position: 'absolute',
               left: 14,
@@ -438,7 +597,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
               y: npc.y,
               lineIdx: 0,
             };
-            const showBubble = activeNpcBubble === npc.id;
+            const bubbleText = aiNpcBubble || (activeNpcBubble === npc.id ? npc.lines[state.lineIdx] : '');
             return (
               <div
                 key={npc.id}
@@ -452,12 +611,15 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
                   e.stopPropagation();
                   setActiveNpcBubble(npc.id);
                 }}
-                title="클릭하여 독서 감상 보기"
+                title="클릭하거나 대화창에 말을 걸어 보세요 (GLM AI)"
               >
-                {showBubble && (
-                  <div className="speech-bubble">{npc.lines[state.lineIdx]}</div>
+                {bubbleText && (
+                  <div className="speech-bubble">{bubbleText}</div>
                 )}
-                <div className="nameplate">{npc.name}</div>
+                <div className="nameplate npc-ai">
+                  <span className="nameplate-tag ai">AI</span>
+                  <span>{npc.name}</span>
+                </div>
                 <img className="hall-sprite" src={npc.sprite} alt={npc.name} />
               </div>
             );
@@ -483,17 +645,20 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
                 onClick={(e) => e.stopPropagation()}
               >
                 {peer.bubble && <div className="speech-bubble">{peer.bubble}</div>}
-                <div
-                  className="nameplate"
-                  style={{ background: 'rgba(55, 86, 118, 0.92)', borderColor: '#b7d4f2' }}
-                >
-                  {peer.nickname}{' '}
-                  {peerAcc && peerAcc.id !== 'none' ? peerAcc.badge : ''}
+                <div className="nameplate peer-live">
+                  <span className="live-user-dot" aria-hidden="true" />
+                  <span>
+                    {peer.nickname}{' '}
+                    {peerAcc && peerAcc.id !== 'none' ? peerAcc.badge : ''}
+                  </span>
                 </div>
-                <img
-                  className="hall-sprite"
-                  src={peerAvatar.sprite}
+                <AvatarWithAccessory
+                  avatarId={peerAvatar.id}
+                  sprite={peerAvatar.sprite}
                   alt={peer.nickname}
+                  accessory={peer.accessory}
+                  size="hall"
+                  imgClassName="hall-sprite"
                 />
               </div>
             );
@@ -511,13 +676,19 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
           >
             {playerBubble && <div className="speech-bubble">{playerBubble}</div>}
             <div className="nameplate player">
-              {store.profile.nickname}{' '}
-              {accessory && accessory.id !== 'none' ? accessory.badge : ''}
+              <span className="live-user-dot self" aria-hidden="true" />
+              <span>
+                {store.profile.nickname}{' '}
+                {accessory && accessory.id !== 'none' ? accessory.badge : ''}
+              </span>
             </div>
-            <img
-              className="hall-sprite"
-              src={playerAvatar.sprite}
+            <AvatarWithAccessory
+              avatarId={playerAvatar.id}
+              sprite={playerAvatar.sprite}
               alt={store.profile.nickname}
+              accessory={store.profile.accessory}
+              size="hall"
+              imgClassName="hall-sprite"
             />
           </div>
 
@@ -545,15 +716,15 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
                 style={{ left: 6, top: 6 }}
                 onClick={() => enterRoom('archive')}
               >
-                고서실
+                고서실{(roomKey === 'archive' ? onlineCount : roomCounts.archive) > 0 ? ` · ${roomKey === 'archive' ? onlineCount : roomCounts.archive}` : ''}
               </button>
               <button
                 type="button"
                 className={`minimap-zone ${roomKey === 'main-hall' ? 'active' : ''}`}
-                style={{ left: '37%', top: 6 }}
+                style={{ left: '36%', top: 6 }}
                 onClick={() => enterRoom('main-hall')}
               >
-                열람실
+                열람실{(roomKey === 'main-hall' ? onlineCount : roomCounts['main-hall']) > 0 ? ` · ${roomKey === 'main-hall' ? onlineCount : roomCounts['main-hall']}` : ''}
               </button>
               <button
                 type="button"
@@ -561,7 +732,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
                 style={{ right: 6, top: 6 }}
                 onClick={() => enterRoom('lounge')}
               >
-                휴게실
+                휴게실{(roomKey === 'lounge' ? onlineCount : roomCounts.lounge) > 0 ? ` · ${roomKey === 'lounge' ? onlineCount : roomCounts.lounge}` : ''}
               </button>
               <button
                 type="button"
@@ -569,7 +740,7 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
                 style={{ left: 6, bottom: 6 }}
                 onClick={() => enterRoom('garden')}
               >
-                정원
+                정원{(roomKey === 'garden' ? onlineCount : roomCounts.garden) > 0 ? ` · ${roomKey === 'garden' ? onlineCount : roomCounts.garden}` : ''}
               </button>
               <div
                 className="minimap-dot"
@@ -623,28 +794,45 @@ export const HanokHallScreen: React.FC<HanokHallScreenProps> = ({
               </span>
             </div>
             <div className="guestbook-list" ref={guestbookListRef}>
-              {displayedGuestbook.slice(-12).map((entry) => (
-                <div key={entry.id}>
-                  <strong style={{ color: entry.isUser ? '#f4c77b' : '#b7d39c' }}>
-                    {entry.author}:
-                  </strong>{' '}
-                  <span style={{ color: '#f3e7d0' }}>{entry.message}</span>
+              {displayedGuestbook.length === 0 ? (
+                <div style={{ color: '#c8bca6', fontSize: 11.5, padding: '6px 2px' }}>
+                  매 정시(1시간 단위)에 대화가 새로 비워집니다. 첫 인사를 남겨 보세요.
                 </div>
-              ))}
+              ) : (
+                displayedGuestbook.slice(-30).map((entry) => (
+                  <div key={entry.id}>
+                    <strong style={{ color: entry.isUser ? '#f4c77b' : '#b7d39c' }}>
+                      {entry.author}:
+                    </strong>{' '}
+                    <span style={{ color: '#f3e7d0' }}>{entry.message}</span>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className={`guestbook-quiet-note ${chatNotice ? 'warn' : ''}`}>
+              {chatNotice || '🌿 조용한 독서 공간입니다 · 대화는 매 정시(1시간마다) 초기화됩니다.'}
             </div>
             <form className="guestbook-input-row" onSubmit={handleGuestbookSubmit}>
               <input
                 className="guestbook-input"
                 type="text"
                 maxLength={80}
-                placeholder={`${room.shortName}에 한 줄 남기기...`}
+                placeholder={
+                  cooldownSec > 0
+                    ? `${cooldownSec}초 후 다시 입력할 수 있습니다...`
+                    : `${room.shortName}에 한 줄 남기기...`
+                }
                 value={guestDraft}
-                onChange={(e) => setGuestDraft(e.target.value)}
+                onChange={(e) => {
+                  setGuestDraft(e.target.value);
+                  if (chatNotice) setChatNotice('');
+                }}
               />
               <button
                 type="submit"
                 className="icon-btn active"
-                title="방명록 남기기"
+                disabled={cooldownSec > 0}
+                title={cooldownSec > 0 ? `${cooldownSec}초 대기` : '방명록 남기기'}
               >
                 <Send size={15} />
               </button>

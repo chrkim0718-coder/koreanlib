@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { BookOpen, Check, Home, Library } from 'lucide-react';
+import { BookOpen, Check, Home, Library, Palette } from 'lucide-react';
+import { AvatarWithAccessory } from './AvatarWithAccessory';
 import {
   ACCESSORY_OPTIONS,
   AVATAR_OPTIONS,
@@ -47,8 +48,8 @@ export const StudioScreen: React.FC<StudioScreenProps> = ({
         <div className="brand-group">
           <div className="brand-emblem">衣</div>
           <div>
-            <div className="brand-title">한옥도서관 · 캐릭터 스튜디오</div>
-            <div className="brand-sub">한옥도서관에서 만날 나의 모습 꾸미기</div>
+            <div className="brand-title">한옥도서관</div>
+            <div className="brand-sub">나의 모습과 독서 파트너 꾸미기</div>
           </div>
         </div>
 
@@ -63,7 +64,11 @@ export const StudioScreen: React.FC<StudioScreenProps> = ({
           </button>
           <button className="nav-pill" onClick={() => onNavigate('hall')}>
             <Library size={14} />
-            한옥도서관 마루
+            마루
+          </button>
+          <button className="nav-pill active" onClick={() => onNavigate('studio')}>
+            <Palette size={14} />
+            꾸미기
           </button>
         </nav>
       </header>
@@ -77,15 +82,13 @@ export const StudioScreen: React.FC<StudioScreenProps> = ({
               ? selectedAccessory.badge
               : ''}
           </div>
-          <img
-            src={selectedAvatar.sprite}
+          <AvatarWithAccessory
+            key={`${selectedAvatar.id}-${store.profile.accessory}`}
+            avatarId={selectedAvatar.id}
+            sprite={selectedAvatar.sprite}
             alt={selectedAvatar.name}
-            style={{
-              height: 280,
-              width: 'auto',
-              objectFit: 'contain',
-              filter: 'drop-shadow(0 18px 24px rgba(0,0,0,0.55))',
-            }}
+            accessory={store.profile.accessory}
+            size="studio"
           />
           <div style={{ textAlign: 'center' }}>
             <div style={{ fontFamily: 'var(--font-serif)', fontSize: 18, fontWeight: 700 }}>
@@ -94,6 +97,29 @@ export const StudioScreen: React.FC<StudioScreenProps> = ({
             <div style={{ fontSize: 13, color: '#d8c4a4', marginTop: 4 }}>
               {selectedAvatar.description}
             </div>
+            {selectedAccessory && (
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  marginTop: 10,
+                  padding: '4px 12px',
+                  borderRadius: 999,
+                  background: 'rgba(217, 178, 111, 0.16)',
+                  border: '1px solid rgba(217, 178, 111, 0.45)',
+                  fontSize: 12,
+                  color: '#f5e4c2',
+                }}
+              >
+                <span>{selectedAccessory.badge}</span>
+                <span>
+                  {selectedAccessory.id === 'none'
+                    ? '장착 소품 없음'
+                    : `장착 중: ${selectedAccessory.label}`}
+                </span>
+              </div>
+            )}
           </div>
         </section>
 
@@ -167,7 +193,7 @@ export const StudioScreen: React.FC<StudioScreenProps> = ({
 
           <div>
             <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: 16, marginBottom: 8 }}>
-              소품 장식
+              소품 장식 ({ACCESSORY_OPTIONS.length - 1}종)
             </h3>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               {ACCESSORY_OPTIONS.map((acc) => (
@@ -175,6 +201,7 @@ export const StudioScreen: React.FC<StudioScreenProps> = ({
                   key={acc.id}
                   className={`hanji-action-btn ${store.profile.accessory === acc.id ? 'active' : ''}`}
                   style={{ padding: '7px 12px' }}
+                  title={acc.description}
                   onClick={() => onUpdateProfile({ accessory: acc.id })}
                 >
                   <span>{acc.badge}</span>
@@ -221,7 +248,7 @@ export const StudioScreen: React.FC<StudioScreenProps> = ({
                   onNavigate('hall');
                 }}
               >
-                한옥도서관 마루 입장
+                마루 입장
               </button>
             </div>
           </div>

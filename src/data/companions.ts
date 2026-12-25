@@ -1,4 +1,4 @@
-import { AvatarOption, CompanionReader, GuestbookEntry } from '../types';
+import { AccessoryId, AvatarOption, CompanionReader, GuestbookEntry } from '../types';
 
 export const COMPANION_READERS: CompanionReader[] = [
   {
@@ -73,15 +73,23 @@ export const AVATAR_OPTIONS: AvatarOption[] = [
 ];
 
 export const ACCESSORY_OPTIONS: {
-  id: 'none' | 'glasses' | 'flower' | 'gat' | 'scroll';
+  id: AccessoryId;
   label: string;
   badge: string;
+  description: string;
 }[] = [
-  { id: 'none', label: '기본 차림', badge: '✨' },
-  { id: 'glasses', label: '둥근 독서 안경', badge: '👓' },
-  { id: 'flower', label: '매화 꽃장식', badge: '🌸' },
-  { id: 'gat', label: '선비 책갈피', badge: '🎋' },
-  { id: 'scroll', label: '고서 두루마리', badge: '📜' },
+  { id: 'none', label: '기본 차림', badge: '✨', description: '소품 없이 단정한 기본 모습' },
+  { id: 'glasses', label: '둥근 독서 안경', badge: '👓', description: '지적인 금테 둥근 안경' },
+  { id: 'lantern', label: '청사초롱 등불', badge: '🏮', description: '은은한 금빛을 비추는 전통 등불' },
+  { id: 'flower', label: '매화 꽃장식', badge: '🌸', description: '흩날리는 분홍 매화 꽃잎' },
+  { id: 'scroll', label: '고서 두루마리', badge: '📜', description: '붉은 낙관이 찍힌 한지 두루마리' },
+  { id: 'fan', label: '수묵 합죽선', badge: '🪭', description: '한옥 바람을 부르는 전통 부채' },
+  { id: 'tea', label: '청자 다완 찻잔', badge: '🍵', description: '따뜻한 김이 오르는 한옥 찻잔' },
+  { id: 'brush', label: '문방사우 붓', badge: '🖌️', description: '먹향이 스며든 선비의 붓' },
+  { id: 'gat', label: '대나무 책갈피', badge: '🎋', description: '푸른 대나무 잎과 책갈피' },
+  { id: 'moon', label: '보름달 후광', badge: '🌙', description: '등 뒤로 은은히 빛나는 한옥 달빛' },
+  { id: 'cat', label: '도서관 치즈냥', badge: '🐱', description: '발치에서 함께 산책하는 고양이' },
+  { id: 'butterfly', label: '호접몽 나비', badge: '🦋', description: '주위를 맴도는 푸른 나비' },
 ];
 
 export const DAILY_CALENDAR_QUOTES = [

@@ -5,6 +5,7 @@ import {
   ChevronRight,
   DoorOpen,
   Gamepad2,
+  Home,
   Library,
   Palette,
   Sparkles,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { ACCESSORY_OPTIONS, AVATAR_OPTIONS } from '../data/companions';
 import { LibraryStorage, ScreenId } from '../types';
+import { AvatarWithAccessory } from './AvatarWithAccessory';
 
 interface LobbyScreenProps {
   store: LibraryStorage;
@@ -61,19 +63,20 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
         <nav className="topbar-nav">
           <button className="nav-pill active" onClick={() => onNavigate('lobby')}>
+            <Home size={14} />
             로비
           </button>
           <button className="nav-pill" onClick={() => onNavigate('reader')}>
             <BookOpen size={14} />
-            열람실 (책 읽기)
+            열람실
           </button>
           <button className="nav-pill" onClick={() => onNavigate('hall')}>
             <Library size={14} />
-            한옥도서관 마루
+            마루
           </button>
           <button className="nav-pill" onClick={() => onNavigate('studio')}>
             <Palette size={14} />
-            캐릭터 스튜디오
+            꾸미기
           </button>
           {ambientControl}
           <button
@@ -112,10 +115,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <DoorOpen size={22} />
               <div style={{ textAlign: 'left' }}>
                 <div style={{ fontFamily: 'var(--font-serif)', fontSize: 16, fontWeight: 700 }}>
-                  Enter the Library
+                  열람실 입장
                 </div>
                 <div style={{ fontSize: 12, opacity: 0.9 }}>
-                  열람실 바로 입장하기
+                  고전문학 바로 읽기
                 </div>
               </div>
               <ChevronRight size={18} />
@@ -127,8 +130,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             >
               <Library size={20} />
               <div style={{ textAlign: 'left' }}>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>한옥도서관 마루</div>
-                <div style={{ fontSize: 11.5, color: '#644e3b' }}>산책 & 방명록</div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>마루</div>
+                <div style={{ fontSize: 11.5, color: '#644e3b' }}>산책 · 실시간 방명록</div>
               </div>
             </button>
 
@@ -138,8 +141,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             >
               <Palette size={20} />
               <div style={{ textAlign: 'left' }}>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>Character Studio</div>
-                <div style={{ fontSize: 11.5, color: '#644e3b' }}>캐릭터 스튜디오</div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>꾸미기</div>
+                <div style={{ fontSize: 11.5, color: '#644e3b' }}>아바타 · 칭호 설정</div>
               </div>
             </button>
 
@@ -149,8 +152,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             >
               <Gamepad2 size={20} />
               <div style={{ textAlign: 'left' }}>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>Controls</div>
-                <div style={{ fontSize: 11.5, color: '#644e3b' }}>조작 방법</div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>이용 안내</div>
+                <div style={{ fontSize: 11.5, color: '#644e3b' }}>조작 방법 보기</div>
               </div>
             </button>
           </div>
@@ -163,10 +166,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         {/* Right Column: Avatar Preview + Member Card */}
         <div className="lobby-right-col">
           <div className="lobby-avatar-stage">
-            <img
-              className="lobby-avatar-img"
-              src={avatar.sprite}
+            <AvatarWithAccessory
+              avatarId={avatar.id}
+              sprite={avatar.sprite}
               alt={avatar.name}
+              accessory={store.profile.accessory}
+              size="lobby"
+              imgClassName="lobby-avatar-img"
             />
           </div>
 
@@ -179,7 +185,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               />
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 12, color: '#6b5540' }}>
-                  Member · {store.profile.title}
+                  독서 회원 · {store.profile.title}
                 </div>
                 <div
                   style={{

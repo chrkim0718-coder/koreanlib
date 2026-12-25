@@ -14,6 +14,7 @@ export const App: React.FC = () => {
   const [screen, setScreen] = useState<ScreenId>('reader');
   const {
     store,
+    customBooks,
     setCurrentBook,
     setPage,
     toggleBookmark,
@@ -24,6 +25,8 @@ export const App: React.FC = () => {
     updateProfile,
     setFontSize,
     toggleBgm,
+    addCustomBook,
+    removeCustomBook,
   } = useLibraryStore();
 
   const { currentTrack, nextTrack } = useAudioPlayer(screen, store.bgmEnabled);
@@ -83,6 +86,7 @@ export const App: React.FC = () => {
   return (
     <ReaderScreen
       store={store}
+      customBooks={customBooks}
       onNavigate={setScreen}
       onSelectBook={setCurrentBook}
       onSetPage={setPage}
@@ -93,6 +97,8 @@ export const App: React.FC = () => {
       onSelectCompanion={(companionId) => updateProfile({ companionId })}
       onSetFontSize={setFontSize}
       onToggleBgm={toggleBgm}
+      onAddCustomBook={addCustomBook}
+      onDeleteCustomBook={removeCustomBook}
       bgmTitle={currentTrack.title}
       onNextBgm={nextTrack}
       ambientControl={ambientControl}

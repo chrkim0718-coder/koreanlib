@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BOOKS } from '../data/books';
 import { INITIAL_GUESTBOOK } from '../data/companions';
-import { GuestbookEntry, LibraryStorage, PageHighlight, PageMemo, UserProfile } from '../types';
+import { Book, GuestbookEntry, LibraryStorage, PageHighlight, PageMemo, UserProfile } from '../types';
+import { deleteCustomEpubBook, loadCustomEpubBooks, saveCustomEpubBook } from '../utils/epubStorage';
 
 const STORAGE_KEY = 'hanok_library_v1';
 
@@ -12,39 +13,21 @@ const DEFAULT_STORAGE: LibraryStorage = {
     avatarId: 'avatar_modern_beige',
     accessory: 'none',
     companionId: 'seoyeon',
-    xp: 420,
-    points: 3450,
-    pagesReadCount: 23,
+    xp: 0,
+    points: 0,
+    pagesReadCount: 0,
   },
   currentBookId: BOOKS[0].id,
   readingProgress: {
-    chunhyang: 5, // Opens directly on the iconic 제 03 장 사랑과 절개 page!
+    chunhyang: 1,
     simcheong: 1,
     honggildong: 1,
     'hanja-story': 1,
     aesop: 1,
   },
-  bookmarks: {
-    chunhyang: [5],
-  },
-  memos: [
-    {
-      id: 'memo-seed-1',
-      bookId: 'chunhyang',
-      pageNumber: 5,
-      text: '“사람은 마음의 눈으로 서로를 알아보는 것이라” — 오래 간직하고 싶은 문장.',
-      createdAt: '오늘',
-    },
-  ],
-  highlights: [
-    {
-      id: 'hl-seed-1',
-      bookId: 'chunhyang',
-      pageNumber: 5,
-      quote: '세상은 권력과 부로 사람을 논하지만, 사람은 마음의 눈으로 서로를 알아보는 것이라.',
-      createdAt: '오늘',
-    },
-  ],
+  bookmarks: {},
+  memos: [],
+  highlights: [],
   guestbook: INITIAL_GUESTBOOK,
   fontSize: 'md',
   bgmEnabled: false,
@@ -83,6 +66,17 @@ function loadInitialStorage(): LibraryStorage {
 
 export function useLibraryStore() {
   const [store, setStore] = useState<LibraryStorage>(loadInitialStorage);
+  const [customBooks, setCustomBooks] = useState<Book[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    loadCustomEpubBooks().then((list) => {
+      if (active) setCustomBooks(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -246,8 +240,31 @@ export function useLibraryStore() {
     setStore((prev) => ({ ...prev, bgmEnabled: !prev.bgmEnabled }));
   }, []);
 
+  const addCustomBook = useCallback(async (book: Book) => {
+    await saveCustomEpubBook(book);
+    setCustomBooks((prev) => [book, ...prev.filter((b) => b.id !== book.id)]);
+    setStore((prev) => ({
+      ...prev,
+      currentBookId: book.id,
+      readingProgress: {
+        ...prev.readingProgress,
+        [book.id]: 1,
+      },
+    }));
+  }, []);
+
+  const removeCustomBook = useCallback(async (bookId: string) => {
+    await deleteCustomEpubBook(bookId);
+    setCustomBooks((prev) => prev.filter((b) => b.id !== bookId));
+    setStore((prev) => ({
+      ...prev,
+      currentBookId: prev.currentBookId === bookId ? BOOKS[0].id : prev.currentBookId,
+    }));
+  }, []);
+
   return {
     store,
+    customBooks,
     setCurrentBook,
     setPage,
     toggleBookmark,
@@ -258,5 +275,7 @@ export function useLibraryStore() {
     updateProfile,
     setFontSize,
     toggleBgm,
+    addCustomBook,
+    removeCustomBook,
   };
 }

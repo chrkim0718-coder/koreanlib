@@ -39,6 +39,7 @@ export interface Book {
   shelfZone: '고서실' | '한자이야기방' | '세계고전서가';
   coverAccent: string;
   summary: string;
+  gutenbergId?: number;
   chapters: BookChapter[];
   pages: BookPage[];
 }
@@ -60,11 +61,25 @@ export interface AvatarOption {
   description: string;
 }
 
+export type AccessoryId =
+  | 'none'
+  | 'glasses'
+  | 'flower'
+  | 'scroll'
+  | 'lantern'
+  | 'fan'
+  | 'tea'
+  | 'brush'
+  | 'gat'
+  | 'moon'
+  | 'cat'
+  | 'butterfly';
+
 export interface UserProfile {
   nickname: string;
   title: string;
   avatarId: string;
-  accessory: 'none' | 'glasses' | 'flower' | 'gat' | 'scroll';
+  accessory: AccessoryId;
   companionId: string;
   xp: number;
   points: number;

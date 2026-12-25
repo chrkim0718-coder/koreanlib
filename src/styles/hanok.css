@@ -28,11 +28,11 @@ html,
 body,
 #root {
   width: 100%;
-  min-height: 100vh;
+  min-height: 100dvh;
   background-color: var(--wood-deep);
   color: #f6eedc;
   font-family: var(--font-sans);
-  overflow-x: hidden;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -52,7 +52,7 @@ textarea {
 /* Shared backdrop */
 .scene-shell {
   position: relative;
-  min-height: 100vh;
+  min-height: 100dvh;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -389,7 +389,7 @@ textarea {
   display: grid;
   grid-template-columns: 64px 1fr;
   overflow: hidden;
-  min-height: calc(100dvh - 205px);
+  min-height: calc(100dvh - 235px);
 }
 
 .book-sidebar {
@@ -796,18 +796,22 @@ textarea {
 
 /* Reader Bottom Navigation Bar */
 .reader-bottom-bar {
-  margin: 0 14px max(12px, env(safe-area-inset-bottom));
+  position: sticky;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  z-index: 40;
+  margin: 0 14px max(10px, env(safe-area-inset-bottom));
   width: calc(100% - 28px);
   max-width: none;
-  background: rgba(31, 20, 13, 0.9);
+  background: rgba(31, 20, 13, 0.94);
   border: 1px solid var(--wood-border);
   border-radius: 14px;
-  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  padding: 9px 16px calc(9px + env(safe-area-inset-bottom));
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
   flex-shrink: 0;
 }
 

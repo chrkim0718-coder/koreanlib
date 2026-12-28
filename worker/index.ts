@@ -51,6 +51,7 @@ interface PeerAttachment {
   distKm?: number;
   lastSeenAt?: number;
   lastActiveAt?: number;
+  ghost?: boolean;
   currentBook?: string;
   lastChatAt: number;
   lastChatText?: string;
@@ -216,6 +217,7 @@ function formatKstTime(ts: number): string {
 
 export class HanokRoom extends DurableObject<Env> {
   private lastAiReplyAt = 0;
+  private afkGhostKeys = new Map<string, number>(); // "nick|rx|rz" -> expireAtMs
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -252,9 +254,17 @@ export class HanokRoom extends DurableObject<Env> {
     }
   }
 
-  private pruneStaleHallasanPeers(now = Date.now()) {
+  private ghostKey(nick: string, x: number, z: number): string {
+    return `${nick}|${Math.round(x)}|${Math.round(z)}`;
+  }
+
+  private pruneStaleHallasanPeers(now = Date.now()): Set<string> {
+    // Clean expired ghost keys
+    for (const [k, exp] of this.afkGhostKeys) {
+      if (exp <= now) this.afkGhostKeys.delete(k);
+    }
     const sockets = this.ctx.getWebSockets();
-    const removedIds: string[] = [];
+    const removedIds = new Set<string>();
     for (const ws of sockets) {
       const att = ws.deserializeAttachment() as PeerAttachment | null;
       if (!att || att.mode !== 'hallasan') continue;
@@ -263,6 +273,8 @@ export class HanokRoom extends DurableObject<Env> {
       const isZombie = lastSeen > 0 ? (now - lastSeen > HALLASAN_ZOMBIE_MS) : true;
       const isAfk = lastAct > 0 ? (now - lastAct > HALLASAN_AFK_KICK_MS) : true;
       if (isZombie || isAfk) {
+        // Remember this frozen (nickname, x, z) for 30 min so unrefreshed old tabs can't ghost-reconnect!
+        this.afkGhostKeys.set(this.ghostKey(att.nickname, att.x, att.z ?? 0), now + 30 * 60_000);
         if (isAfk && !isZombie) {
           try {
             ws.send(JSON.stringify({
@@ -273,15 +285,27 @@ export class HanokRoom extends DurableObject<Env> {
           } catch {}
         }
         try { ws.close(1000, isAfk ? 'afk' : 'timeout'); } catch {}
-        removedIds.push(att.id);
+        removedIds.add(att.id);
       }
     }
-    if (removedIds.length) {
-      const remain = Math.max(0, this.ctx.getWebSockets().length - removedIds.length);
+    if (removedIds.size) {
+      const remain = this.getActiveCount(removedIds);
       for (const id of removedIds) {
         this.broadcast({ type: 'h_peer_leave', id, onlineCount: remain });
       }
     }
+    return removedIds;
+  }
+
+  private getActiveCount(excludeIds?: Set<string>): number {
+    let count = 0;
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as PeerAttachment | null;
+      if (!att || !att.id || att.ghost) continue;
+      if (excludeIds?.has(att.id)) continue;
+      count++;
+    }
+    return count;
   }
 
   private async ensureHallasanAlarm(now = Date.now()) {
@@ -331,12 +355,12 @@ export class HanokRoom extends DurableObject<Env> {
     }));
   }
 
-  private getAllPeers(exclude?: WebSocket): PeerAttachment[] {
+  private getAllPeers(exclude?: WebSocket, excludeIds?: Set<string>): PeerAttachment[] {
     const peers: PeerAttachment[] = [];
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === exclude) continue;
       const att = ws.deserializeAttachment() as PeerAttachment | null;
-      if (att && att.id) {
+      if (att && att.id && !att.ghost && !excludeIds?.has(att.id)) {
         peers.push(att);
       }
     }
@@ -400,9 +424,9 @@ export class HanokRoom extends DurableObject<Env> {
     }
 
     if (url.pathname.endsWith('/count') && request.method === 'GET') {
-      this.pruneStaleHallasanPeers();
+      const removed = this.pruneStaleHallasanPeers();
       return Response.json(
-        { count: this.ctx.getWebSockets().length },
+        { count: this.getActiveCount(removed) },
         { headers: { 'Access-Control-Allow-Origin': '*' } }
       );
     }
@@ -423,8 +447,8 @@ export class HanokRoom extends DurableObject<Env> {
     }
 
     const isHallasan = url.searchParams.get('mode') === 'hallasan';
-    if (isHallasan) this.pruneStaleHallasanPeers();
-    if (isHallasan && this.ctx.getWebSockets().length >= 24) {
+    const removed = isHallasan ? this.pruneStaleHallasanPeers() : undefined;
+    if (isHallasan && this.getActiveCount(removed) >= 24) {
       return new Response('Room full', { status: 503 });
     }
 
@@ -464,8 +488,8 @@ export class HanokRoom extends DurableObject<Env> {
         JSON.stringify({
           type: 'h_init',
           selfId: peerId,
-          peers: this.getAllPeers(server),
-          onlineCount: this.ctx.getWebSockets().length,
+          peers: this.getAllPeers(server, removed),
+          onlineCount: this.getActiveCount(removed),
         })
       );
       return new Response(null, { status: 101, webSocket: client });
@@ -514,19 +538,24 @@ export class HanokRoom extends DurableObject<Env> {
 
     if (msg.type === 'h_join') {
       const now = Date.now();
+      const nick = sanitizeText(msg.nickname, 14) || current.nickname;
+      const nx = clamp(Number(msg.x ?? 0), -20000, 20000);
+      const nz = clamp(Number(msg.z ?? 0), -20000, 20000);
+      const gk = this.ghostKey(nick, nx, nz);
+      const isGhost = (this.afkGhostKeys.get(gk) ?? 0) > now;
       const updated: PeerAttachment = {
         ...current,
         mode: 'hallasan',
-        nickname: sanitizeText(msg.nickname, 14) || current.nickname,
+        nickname: nick,
         preset: sanitizeText(msg.preset, 20) || 'woman_hike',
         gender: msg.gender === 'male' ? 'male' : 'female',
         hat: sanitizeText(msg.hat, 12) || 'none',
         build: sanitizeText(msg.build, 12) || 'normal',
         heightCm: clamp(Number(msg.heightCm ?? 168), 155, 195),
         tint: sanitizeText(msg.tint, 12) || '#ffffff',
-        x: clamp(Number(msg.x ?? 0), -20000, 20000),
+        x: nx,
         y: clamp(Number(msg.y ?? 750), 0, 3000),
-        z: clamp(Number(msg.z ?? 0), -20000, 20000),
+        z: nz,
         yaw: Number.isFinite(Number(msg.yaw)) ? Number(msg.yaw) : 0,
         moving: !!msg.moving,
         sprinting: !!msg.sprinting,
@@ -535,12 +564,15 @@ export class HanokRoom extends DurableObject<Env> {
         distKm: clamp(Number(msg.distKm ?? 0), 0, 20),
         lastSeenAt: now,
         lastActiveAt: now,
+        ghost: isGhost,
       };
       ws.serializeAttachment(updated);
-      this.broadcast(
-        { type: 'h_peer_upsert', peer: updated, onlineCount: this.ctx.getWebSockets().length },
-        ws
-      );
+      if (!isGhost) {
+        this.broadcast(
+          { type: 'h_peer_upsert', peer: updated, onlineCount: this.getActiveCount() },
+          ws
+        );
+      }
       return;
     }
 
@@ -550,6 +582,11 @@ export class HanokRoom extends DurableObject<Env> {
       const ny = clamp(Number(msg.y ?? current.y), 0, 3000);
       const nz = clamp(Number(msg.z ?? current.z ?? 0), -20000, 20000);
       const moved = Math.hypot(nx - (current.x ?? 0), nz - (current.z ?? 0)) > 0.12 || !!msg.moving || !!msg.jumping;
+      const wasGhost = !!current.ghost;
+      const stillGhost = wasGhost && !moved;
+      if (wasGhost && moved) {
+        this.afkGhostKeys.delete(this.ghostKey(current.nickname, current.x, current.z ?? 0));
+      }
       const updated: PeerAttachment = {
         ...current,
         x: nx,
@@ -563,8 +600,14 @@ export class HanokRoom extends DurableObject<Env> {
         distKm: clamp(Number(msg.distKm ?? current.distKm ?? 0), 0, 20),
         lastSeenAt: now,
         lastActiveAt: moved ? now : (current.lastActiveAt ?? now),
+        ghost: stillGhost,
       };
       ws.serializeAttachment(updated);
+      if (stillGhost) return;
+      if (wasGhost && moved) {
+        this.broadcast({ type: 'h_peer_upsert', peer: updated, onlineCount: this.getActiveCount() }, ws);
+        return;
+      }
       this.broadcast(
         {
           type: 'h_peer_state',

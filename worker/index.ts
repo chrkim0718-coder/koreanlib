@@ -30,11 +30,25 @@ const COMPANION_PERSONAS: Record<string, { name: string; prompt: string }> = {
 
 interface PeerAttachment {
   id: string;
+  mode?: 'hanok' | 'hallasan';
   nickname: string;
   avatarId: string;
   accessory: string;
   x: number;
   y: number;
+  z?: number;
+  yaw?: number;
+  preset?: string;
+  gender?: string;
+  hat?: string;
+  build?: string;
+  heightCm?: number;
+  tint?: string;
+  moving?: boolean;
+  sprinting?: boolean;
+  resting?: boolean;
+  jumping?: boolean;
+  distKm?: number;
   currentBook?: string;
   lastChatAt: number;
   lastChatText?: string;
@@ -355,22 +369,50 @@ export class HanokRoom extends DurableObject<Env> {
       return new Response('Expected WebSocket upgrade', { status: 426 });
     }
 
+    const isHallasan = url.searchParams.get('mode') === 'hallasan';
+    if (isHallasan && this.ctx.getWebSockets().length >= 24) {
+      return new Response('Room full', { status: 503 });
+    }
+
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
 
     const peerId = crypto.randomUUID().slice(0, 8);
     const initialAttachment: PeerAttachment = {
       id: peerId,
-      nickname: '방문자',
+      mode: isHallasan ? 'hallasan' : 'hanok',
+      nickname: isHallasan ? '산객-' + peerId.slice(0, 4) : '방문자',
       avatarId: 'avatar_modern_beige',
       accessory: 'none',
-      x: 50,
-      y: 74,
+      x: isHallasan ? 0 : 50,
+      y: isHallasan ? 750 : 74,
+      z: 0,
+      yaw: 0,
+      preset: 'woman_hike',
+      gender: 'female',
+      hat: 'none',
+      build: 'normal',
+      heightCm: 168,
+      tint: '#ffffff',
+      distKm: 0,
       lastChatAt: 0,
     };
 
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(initialAttachment);
+
+    if (isHallasan) {
+      server.send(
+        JSON.stringify({
+          type: 'h_init',
+          selfId: peerId,
+          peers: this.getAllPeers(server),
+          onlineCount: this.ctx.getWebSockets().length,
+        })
+      );
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
     await this.ensureHourlyAlarm();
 
     server.send(
@@ -404,6 +446,90 @@ export class HanokRoom extends DurableObject<Env> {
       y: 74,
       lastChatAt: 0,
     };
+
+    if (msg.type === 'h_join') {
+      const updated: PeerAttachment = {
+        ...current,
+        mode: 'hallasan',
+        nickname: sanitizeText(msg.nickname, 14) || current.nickname,
+        preset: sanitizeText(msg.preset, 20) || 'woman_hike',
+        gender: msg.gender === 'male' ? 'male' : 'female',
+        hat: sanitizeText(msg.hat, 12) || 'none',
+        build: sanitizeText(msg.build, 12) || 'normal',
+        heightCm: clamp(Number(msg.heightCm ?? 168), 155, 195),
+        tint: sanitizeText(msg.tint, 12) || '#ffffff',
+        x: clamp(Number(msg.x ?? 0), -20000, 20000),
+        y: clamp(Number(msg.y ?? 750), 0, 3000),
+        z: clamp(Number(msg.z ?? 0), -20000, 20000),
+        yaw: Number.isFinite(Number(msg.yaw)) ? Number(msg.yaw) : 0,
+        moving: !!msg.moving,
+        sprinting: !!msg.sprinting,
+        resting: !!msg.resting,
+        jumping: !!msg.jumping,
+        distKm: clamp(Number(msg.distKm ?? 0), 0, 20),
+      };
+      ws.serializeAttachment(updated);
+      this.broadcast(
+        { type: 'h_peer_upsert', peer: updated, onlineCount: this.ctx.getWebSockets().length },
+        ws
+      );
+      return;
+    }
+
+    if (msg.type === 'h_state') {
+      const updated: PeerAttachment = {
+        ...current,
+        x: clamp(Number(msg.x ?? current.x), -20000, 20000),
+        y: clamp(Number(msg.y ?? current.y), 0, 3000),
+        z: clamp(Number(msg.z ?? current.z ?? 0), -20000, 20000),
+        yaw: Number.isFinite(Number(msg.yaw)) ? Number(msg.yaw) : (current.yaw ?? 0),
+        moving: !!msg.moving,
+        sprinting: !!msg.sprinting,
+        resting: !!msg.resting,
+        jumping: !!msg.jumping,
+        distKm: clamp(Number(msg.distKm ?? current.distKm ?? 0), 0, 20),
+      };
+      ws.serializeAttachment(updated);
+      this.broadcast(
+        {
+          type: 'h_peer_state',
+          id: updated.id,
+          x: updated.x,
+          y: updated.y,
+          z: updated.z,
+          yaw: updated.yaw,
+          moving: updated.moving,
+          sprinting: updated.sprinting,
+          resting: updated.resting,
+          jumping: updated.jumping,
+          distKm: updated.distKm,
+        },
+        ws
+      );
+      return;
+    }
+
+    if (msg.type === 'h_chat') {
+      const now = Date.now();
+      if (now - current.lastChatAt < 2000) return;
+      const text = sanitizeText(msg.message, 100);
+      if (!text || PROFANITY_PATTERNS.some((re) => re.test(text)) || REPEATED_CHAR_PATTERN.test(text)) {
+        try {
+          ws.send(JSON.stringify({ type: 'h_chat_error', message: '부적절하거나 반복된 메시지는 전송할 수 없습니다.' }));
+        } catch {}
+        return;
+      }
+      ws.serializeAttachment({ ...current, lastChatAt: now, lastChatText: text });
+      this.broadcast({
+        type: 'h_chat',
+        id: current.id,
+        nickname: current.nickname,
+        message: text,
+        distKm: current.distKm ?? 0,
+        timestamp: formatKstTime(now),
+      });
+      return;
+    }
 
     if (msg.type === 'join' || msg.type === 'profile') {
       const nickname = sanitizeText(msg.nickname, 14) || current.nickname;
@@ -600,9 +726,10 @@ export class HanokRoom extends DurableObject<Env> {
   async webSocketClose(ws: WebSocket) {
     const att = ws.deserializeAttachment() as PeerAttachment | null;
     if (att?.id) {
+      const evType = att.mode === 'hallasan' ? 'h_peer_leave' : 'peer_leave';
       this.broadcast(
         {
-          type: 'peer_leave',
+          type: evType,
           id: att.id,
           onlineCount: Math.max(0, this.ctx.getWebSockets().length - 1),
         },
@@ -619,6 +746,161 @@ export class HanokRoom extends DurableObject<Env> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === '/api/hallasan/ws') {
+      const roomName = sanitizeText(url.searchParams.get('room'), 24) || 'hallasan-main';
+      const stub = env.HANOK_ROOM.getByName(roomName);
+      const fwdUrl = new URL(request.url);
+      fwdUrl.searchParams.set('mode', 'hallasan');
+      return stub.fetch(new Request(fwdUrl.toString(), request));
+    }
+
+    if (url.pathname === '/api/hallasan/count') {
+      const roomName = sanitizeText(url.searchParams.get('room'), 24) || 'hallasan-main';
+      const stub = env.HANOK_ROOM.getByName(roomName);
+      return stub.fetch(new Request(`https://internal/api/room/${roomName}/count`));
+    }
+
+    if (url.pathname === '/api/ai/hallasan') {
+      const corsHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+      };
+      if (request.method === 'OPTIONS') {
+        return new Response(null, { status: 204, headers: corsHeaders });
+      }
+      const quotaStub = env.HANOK_ROOM.getByName('__ai_quota__');
+      if (request.method === 'GET') {
+        const qRes = await quotaStub.fetch(new Request('https://internal/api/room/__ai_quota__/ai-quota'));
+        const qData = await qRes.json();
+        return Response.json(qData, { headers: corsHeaders });
+      }
+      if (request.method !== 'POST') {
+        return new Response('Method Not Allowed', { status: 405, headers: corsHeaders });
+      }
+      try {
+        const body = (await request.json()) as {
+          npcName?: string;
+          npcRole?: string;
+          elevation?: number;
+          location?: string;
+          distanceKm?: number;
+          totalKm?: number;
+          remainingKm?: number;
+          progressPct?: number;
+          nextStation?: string;
+          nextStationKm?: number;
+          stamina?: number;
+          tempC?: number;
+          bioZone?: string;
+          weather?: string;
+          season?: string;
+          userMessage?: string;
+          history?: Array<{ role?: string; content?: string }>;
+        };
+        const userMessage = sanitizeText(body.userMessage, 180);
+        if (!userMessage) {
+          return Response.json({ error: '메시지를 입력해 주세요.' }, { status: 400, headers: corsHeaders });
+        }
+        const qRes = await quotaStub.fetch(
+          new Request('https://internal/api/room/__ai_quota__/ai-quota', { method: 'POST' })
+        );
+        const quota = (await qRes.json()) as { allowed: boolean; remaining: number; limit: number };
+        if (!quota.allowed || !env.AI) {
+          return Response.json(
+            {
+              reply: `오늘의 무료 AI 대화 한도(${DAILY_FREE_AI_LIMIT}회)를 모두 사용했어요. 내일 자정(UTC)에 초기화되니 백록담까지 즐거운 산행 이어가세요! 🏔️`,
+              remaining: 0,
+              limit: DAILY_FREE_AI_LIMIT,
+              limitReached: true,
+              source: 'fallback',
+            },
+            { headers: corsHeaders }
+          );
+        }
+
+        const npcName = sanitizeText(body.npcName, 24) || '한라산 동행 등산객';
+        const npcRole = sanitizeText(body.npcRole, 60) || '성판악 코스를 함께 오르는 친절한 제주 등산객';
+        const elev = Number.isFinite(body.elevation) ? Math.round(body.elevation as number) : 1200;
+        const location = sanitizeText(body.location, 40) || '성판악 탐방로';
+        const totalKm = Number.isFinite(body.totalKm) ? Number(body.totalKm) : 9.6;
+        const distanceKm = Number.isFinite(body.distanceKm) ? Number(body.distanceKm) : 0;
+        const remainingKm = Number.isFinite(body.remainingKm)
+          ? Math.max(0, Number(body.remainingKm))
+          : Math.max(0, +(totalKm - distanceKm).toFixed(2));
+        const progressPct = Number.isFinite(body.progressPct) ? Math.round(body.progressPct as number) : Math.round((distanceKm / totalKm) * 100);
+        const remainingElev = Math.max(0, 1950 - elev);
+        const nextStation = sanitizeText(body.nextStation, 30);
+        const nextStationKm = Number.isFinite(body.nextStationKm) ? Math.max(0, Number(body.nextStationKm)) : null;
+        const nextInfo = nextStation && nextStationKm !== null
+          ? `${nextStation}까지 약 ${nextStationKm.toFixed(2)}km`
+          : (remainingKm <= 0.08 ? '백록담 정상 도착 완료' : `백록담 정상까지 약 ${remainingKm.toFixed(2)}km`);
+        const stamina = Number.isFinite(body.stamina) ? Math.round(body.stamina as number) : 100;
+        const tempC = Number.isFinite(body.tempC) ? Math.round(body.tempC as number) : 12;
+        const bioZone = sanitizeText(body.bioZone, 40) || '한라산 탐방로';
+        const weather = sanitizeText(body.weather, 20) || '맑음';
+        const season = sanitizeText(body.season, 20) || '봄';
+
+        const recentHistory = Array.isArray(body.history)
+          ? body.history
+              .slice(-4)
+              .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+              .map((m) => ({ role: m.role as 'user' | 'assistant', content: sanitizeText(m.content, 160) }))
+          : [];
+
+        const aiResp = await env.AI.run(GLM_MODEL, {
+          messages: [
+            {
+              role: 'system',
+              content:
+                `당신은 제주 한라산 성판악 코스에서 만난 "${npcName}"(${npcRole})입니다.\n` +
+                `[실시간 산행 정보]\n` +
+                `- 현재 구간: ${location} (해발 ${elev}m · ${bioZone})\n` +
+                `- 진행 거리: ${distanceKm.toFixed(2)}km / 전체 ${totalKm.toFixed(1)}km (${progressPct}%)\n` +
+                `- 백록담 정상까지 남은 거리: ${remainingKm.toFixed(2)}km (남은 고도 약 ${remainingElev}m)\n` +
+                `- 다음 주요 지점: ${nextInfo}\n` +
+                `- 플레이어 체력: ${stamina}%, 계절: ${season}, 날씨: ${weather}, 기온: ${tempC}°C\n` +
+                `남은 거리·고도·다음 쉼터·날씨를 물어보면 위 실시간 수치를 정확히 인용해 따뜻한 한국어 해요체 2~3문장(120자 이내)으로 답해 주세요. 마크다운 기호는 쓰지 마세요.`,
+            },
+            ...recentHistory,
+            { role: 'user', content: userMessage },
+          ],
+          max_tokens: 384,
+          temperature: 0.68,
+          chat_template_kwargs: { enable_thinking: false },
+        });
+
+        const rawReply =
+          aiResp?.choices?.[0]?.message?.content ??
+          aiResp?.response ??
+          aiResp?.result?.response ??
+          '';
+        const reply = sanitizeText(rawReply, 180);
+
+        return Response.json(
+          {
+            reply: reply || '반가워요! 오늘 한라산 공기가 정말 상쾌하네요. 정상까지 천천히 함께 올라가요!',
+            remaining: quota.remaining,
+            limit: quota.limit,
+            limitReached: quota.remaining <= 0,
+            source: 'glm-4.7-flash',
+          },
+          { headers: corsHeaders }
+        );
+      } catch {
+        return Response.json(
+          {
+            reply: '잠시 숨을 고르는 중이에요. 조금 뒤에 다시 말을 걸어 주실래요? 🥾',
+            remaining: 0,
+            limit: DAILY_FREE_AI_LIMIT,
+            limitReached: false,
+            source: 'fallback',
+          },
+          { headers: corsHeaders }
+        );
+      }
+    }
 
     if (url.pathname === '/api/ai/companion') {
       const corsHeaders = {
